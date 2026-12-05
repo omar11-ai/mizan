@@ -4,38 +4,30 @@
 // is classified per column (current/previous), so a bank leaf negative now
 // and positive last period splits across النقد لدى البنوك and المكشوف with
 // column independence.
-//
-// Invariants kept from previous rounds:
-//   1. every leaf is assigned to exactly one line per column (no double count)
-//   2. liabilities/revenues/equity display positive magnitudes (flip)
-//   3. fixed assets = Σ 121* (cost) − Σ 213* (accumulated depreciation)
-//   4. equity closes the period result; the balance identity is asserted
 
-// mapLeaf/v8classify come from mapping.js (classic-script global in browser).
-if ((typeof v8classify === 'undefined' || typeof V8_LINES === 'undefined') && typeof require !== 'undefined') {
-  var m8 = require('./mapping.js');
-  var v8classify = m8.v8classify;
-  var V8_LINES = m8.V8_LINES;
-  var V8_ORDER = m8.V8_ORDER;
-}
+const __m8 = (typeof v8classify === 'undefined' && typeof require !== 'undefined')
+  ? require('./mapping.js')
+  : globalThis;
 
 function buildStatements(tb) {
+  const _v8classify = __m8.v8classify;
+  const _V8_LINES = __m8.V8_LINES;
+  const _V8_ORDER = __m8.V8_ORDER;
   const unmapped = []; // spec rule 7: visible, never dropped
 
   // ---- 1. per-column classification of every leaf ----
-  // byKey: line key → { cur, prev, leaves: {cur:Set, prev:Set}, notes: [] }
   const byKey = new Map();
   const ensure = key => {
     if (!byKey.has(key)) byKey.set(key, {
       cur: 0, prev: 0,
       curLeaves: [], prevLeaves: [],
-      noteItems: new Map(), // code → item (merged across columns)
+      noteItems: new Map(),
     });
     return byKey.get(key);
   };
   for (const leaf of tb.leaves) {
-    const cls = v8classify(leaf.code, leaf.balance);
-    const clsPrev = v8classify(leaf.code, leaf.prev);
+    const cls = _v8classify(leaf.code, leaf.balance);
+    const clsPrev = _v8classify(leaf.code, leaf.prev);
     if (!cls && !clsPrev) {
       unmapped.push({ code: leaf.code, name: leaf.name, balance: leaf.balance, prev: leaf.prev });
       continue;
@@ -45,8 +37,6 @@ function buildStatements(tb) {
       const agg = ensure(cls2.key);
       agg[field] += val;
       agg[field === 'cur' ? 'curLeaves' : 'prevLeaves'].push(leaf);
-      // note detail: record the leaf under its line key (current column value
-      // decides the display balance; the note lists every leaf of the family)
       if (!agg.noteItems.has(leaf.code)) {
         agg.noteItems.set(leaf.code, { code: leaf.code, name: leaf.name, balance: 0, prev: 0 });
       }
@@ -55,10 +45,10 @@ function buildStatements(tb) {
 
   // ---- 2. build line records (canonical order, sign-normalized) ----
   const positionLines = [], incomeLines = [];
-  for (const [section, keys] of Object.entries(V8_ORDER)) {
+  for (const [section, keys] of Object.entries(_V8_ORDER)) {
     for (const key of keys) {
       const agg = byKey.get(key);
-      const meta = V8_LINES[key];
+      const meta = _V8_LINES[key];
       if (!agg) continue;
       const rec = {
         key, ar: meta.ar, en: meta.en, section,
@@ -117,7 +107,6 @@ function buildStatements(tb) {
     depreciation: sumKeys(['depreciation'], 'cur'),
     otherUses: sumKeys(['other_use', 'other_incomeUse'], 'cur'),
   };
-  // previous column for each expense line (comparison view)
   income.prev = {
     purchases: sumKeys(['purchases'], 'prev'),
     opExpenses: sumKeys(['op_exp'], 'prev'),
@@ -125,26 +114,20 @@ function buildStatements(tb) {
     advertising: sumKeys(['advertising'], 'prev'),
     financing: sumKeys(['financing'], 'prev'),
   };
-  // direct & operating costs (above gross profit)
   income.directCosts = income.purchases + income.opExpenses;
   income.grossProfit = income.revenue - income.directCosts;
   income.grossMargin = income.revenue > 0 ? income.grossProfit / income.revenue : null;
-  // below gross profit
   income.belowGross = income.adminExpenses + income.advertising + income.financing;
   income.netProfit = income.grossProfit - income.belowGross;
   income.netMargin = income.revenue > 0 ? income.netProfit / income.revenue : null;
-  // previous-period mirrors
   income.prevDirectCosts = income.prev.purchases + income.prev.opExpenses;
   income.prevGrossProfit = income.revenuePrev - income.prevDirectCosts;
   income.prevBelowGross = income.prev.adminExpenses + income.prev.advertising + income.prev.financing;
   income.prevNetProfit = income.prevGrossProfit - income.prevBelowGross;
-  // legacy aggregate (verification + summary still reference totalUses)
   income.totalUses = income.directCosts + income.belowGross;
-  // legacy aliases
   income.operatingExpenses = income.opExpenses;
   income.openingInventory = 0;
 
-  // net-profit line record (lives in the equity block)
   const netProfitLine = {
     key: 'net_profit', ar: 'نتيجة الفترة', en: 'Result for the period',
     section: 'equity', flip: false, leaves: [], leafCodes: [],
@@ -179,7 +162,7 @@ function buildStatements(tb) {
   const identityDiff = position.totalAssets - (position.totalLiabilities + position.totalEquity);
   const identity = { ok: Math.abs(identityDiff) < 1.0, diff: identityDiff };
 
-  // ---- 5. fixed-assets net detail (cost − accum. dep, per column) ----
+  // ---- 5. fixed-assets net detail ----
   const costAgg = byKey.get('fixed_assets');
   const faCost = { cur: 0, prev: 0 };
   const faDep = { cur: 0, prev: 0 };
@@ -242,7 +225,7 @@ function buildStatements(tb) {
   }
 
   // ---- 9. notes dataset (feeding notes.js) ----
-  const noteItems = {}; // line key → items[]
+  const noteItems = {};
   for (const [key, agg] of byKey) {
     noteItems[key] = [...agg.noteItems.values()].map(item => {
       const leaf = tb.leaves.find(l => l.code === item.code);
