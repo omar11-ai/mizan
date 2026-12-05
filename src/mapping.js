@@ -120,10 +120,11 @@ function v8classify(code, rawBalance) {
   if (hasPrefix(code, FAMILY.other_debit)) {
     return { key: 'other_debit', line: L.other_debit };
   }
-  // 211 suppliers: credit balances → الموردون; debit balances → other_credit
+  // 211 suppliers: credit balances → الموردون; debit balances (advances to
+  // suppliers) → other_debit ذمم وأرصدة مدينة أخرى
   // (must be tested BEFORE the mixed 211/212/218/219 family below)
   if (hasPrefix(code, FAMILY.suppliers)) {
-    return rawBalance < 0 ? { key: 'suppliers', line: L.suppliers } : { key: 'other_credit', line: L.other_credit };
+    return rawBalance < 0 ? { key: 'suppliers', line: L.suppliers } : { key: 'other_debit', line: L.other_debit };
   }
   if (hasPrefix(code, FAMILY.other_debit_pos)) {
     return rawBalance >= 0 ? { key: 'other_debit', line: L.other_debit } : { key: 'other_credit', line: L.other_credit };

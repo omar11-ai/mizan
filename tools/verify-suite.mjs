@@ -140,7 +140,7 @@ console.log('\n[v8: Arabic workbook (RTL sheets + Arabic names)]');
   const bs = res.wb.getWorksheet('المركز المالي');
   check('Arabic workbook: RTL view on المركز المالي', bs.views[0].rightToLeft === true);
   check('Arabic workbook: v8 palette on header row (cobalt)',
-    bs.getRow(4).getCell(1).fill.fgColor.argb === 'FF1E3A8A');
+    bs.getRow(4).getCell(2).fill.fgColor.argb === 'FF1E3A8A');
   // 12th sheet: simulate a comparison export with a previous TB
   state.prevTB = state.tb;
   const res2 = buildWorkbook(state, ExcelJS);

@@ -84,6 +84,9 @@ function buildStatements(tb) {
       g.leaves.push(u); g.codes.push(u.code);
     }
     for (const [sec, g] of groups) {
+      // omit empty zero-balance placeholders so the statements show only
+      // the approved v8 lines when nothing is actually unmapped
+      if (g.cur === 0 && g.prev === 0) continue;
       const isPosition = !sec.startsWith('income');
       const rec = {
         key: 'other_' + sec, ar: 'أخرى (حسابات غير مصنفة)', en: 'Other (unmapped accounts)',
