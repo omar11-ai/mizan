@@ -1,6 +1,5 @@
-// App conductor: IndexedDB multi-company vault persistence (with automatic migration
-// from legacy localStorage), JSON Backup Export/Restore, SHA-256 PIN hashing,
-// safe deletion guard, and direct saved-budget comparison.
+// App conductor: IndexedDB multi-company vault persistence, JSON Backup,
+// SHA-256 PIN hashing, single-budget mode, and Full Two-Budget Comparison Dashboard mode.
 
 const LEGACY_VAULT_KEY = 'mizan_vault_v1';
 const IDB_NAME = 'mizan_vault_db';
@@ -15,6 +14,8 @@ const state = {
   period: '',
   fileName: '',
   tb: null,
+  rawCurrentTb: null,
+  prevTB: null,
   statements: null,
   activeTab: 'overview',
   substmt: 'position',
@@ -22,6 +23,9 @@ const state = {
   homeGateOpen: false,
   unlockTarget: null,
   deleteTarget: null,
+  comparisonMode: false,
+  compareCurId: null,
+  comparePrevId: null,
   savedComparison: null,
   activeWorkspaceId: null,
   activeWorkspace: null,
@@ -29,7 +33,7 @@ const state = {
 };
 
 // ============================================================================
-// 1. INDEXEDDB STORAGE ENGINE (Large Capacity + Auto-Migration from localStorage)
+// 1. INDEXEDDB STORAGE ENGINE
 // ============================================================================
 
 function openMizanIDB() {
@@ -69,7 +73,6 @@ async function initVaultFromIDB() {
       return __vaultCache;
     }
 
-    // One-time seamless migration from legacy localStorage if present
     const legacyRaw = localStorage.getItem(LEGACY_VAULT_KEY);
     if (legacyRaw) {
       const parsed = JSON.parse(legacyRaw);
@@ -84,7 +87,6 @@ async function initVaultFromIDB() {
       }
     }
   } catch (e) {
-    // Fallback to localStorage if IndexedDB is blocked in restricted mode
     try {
       const raw = localStorage.getItem(LEGACY_VAULT_KEY);
       if (raw) {
@@ -130,7 +132,7 @@ function getWorkspacesList() {
 }
 
 // ============================================================================
-// 2. LIGHTWEIGHT SHA-256 PIN HASHING (Web Crypto API)
+// 2. SHA-256 PIN HASHING
 // ============================================================================
 
 async function hashWorkspacePin(rawPin) {
@@ -154,7 +156,6 @@ async function verifyWorkspacePin(storedPin, enteredPin) {
     const hashed = await hashWorkspacePin(clean);
     return hashed === storedPin;
   }
-  // Backwards compatibility with legacy plain-text PINs
   return storedPin === clean;
 }
 
@@ -207,11 +208,74 @@ async function importVaultBackupFile(file) {
 }
 
 // ============================================================================
-// 4. WORKSPACE SESSION & REPORT PERSISTENCE
+// 4. TWO-BUDGET MERGER ENGINE (Combines Current TB + Previous TB into Full Model)
+// ============================================================================
+
+function mergeTrialBalancesForComparison(curTb, prevTb) {
+  const prevLeafMap = new Map();
+  for (const pl of (prevTb.leaves || [])) {
+    prevLeafMap.set(pl.code, pl);
+  }
+  const curCodes = new Set((curTb.leaves || []).map(l => l.code));
+
+  const mergedLeaves = (curTb.leaves || []).map(cl => {
+    const pl = prevLeafMap.get(cl.code);
+    return {
+      ...cl,
+      prev: pl ? pl.balance : 0,
+    };
+  });
+
+  // Include any leaf accounts that existed in previous TB but not in current TB
+  for (const pl of (prevTb.leaves || [])) {
+    if (!curCodes.has(pl.code)) {
+      mergedLeaves.push({
+        ...pl,
+        prev: pl.balance,
+        debit: 0,
+        credit: 0,
+        balance: 0,
+      });
+    }
+  }
+
+  const mergedRows = (curTb.rows || []).map(cr => {
+    const pr = (prevTb.rows || []).find(x => x.code === cr.code);
+    return {
+      ...cr,
+      prev: pr ? pr.balance : 0,
+    };
+  });
+
+  return {
+    ...curTb,
+    rows: mergedRows,
+    leaves: mergedLeaves,
+  };
+}
+
+function activateFullComparison(curRep, prevRep) {
+  if (!curRep || !curRep.tb || !prevRep || !prevRep.tb) return;
+  state.comparisonMode = true;
+  state.compareCurId = curRep.id;
+  state.comparePrevId = prevRep.id;
+  state.prevTB = prevRep.tb;
+
+  const curLabel = curRep.period || curRep.fileName || 'Current';
+  const prevLabel = prevRep.period || prevRep.fileName || 'Previous';
+  state.period = `${curLabel}  ⇄  ${prevLabel}`;
+  state.fileName = `${curLabel} vs ${prevLabel}`;
+
+  const mergedTb = mergeTrialBalancesForComparison(curRep.tb, prevRep.tb);
+  hydrateReportIntoState(mergedTb, state.fileName, false, true);
+}
+
+// ============================================================================
+// 5. WORKSPACE SESSION & REPORT PERSISTENCE
 // ============================================================================
 
 function persistCurrentReportToWorkspace() {
-  if (!state.activeWorkspaceId || !state.tb) return;
+  if (!state.activeWorkspaceId || !state.rawCurrentTb || state.comparisonMode) return;
   const vault = loadVault();
   const ws = vault.workspaces.find(w => w.id === state.activeWorkspaceId);
   if (!ws) return;
@@ -222,7 +286,7 @@ function persistCurrentReportToWorkspace() {
     fileName: state.fileName,
     period: state.period || extractPeriodFromFilename(state.fileName) || new Date().toLocaleDateString('en-GB'),
     updatedAt: Date.now(),
-    tb: state.tb,
+    tb: state.rawCurrentTb,
     benchmarks: (state.settings && state.settings.benchmarks) ? { ...state.settings.benchmarks } : null,
   };
   const idx = ws.reports.findIndex(r => r.id === reportId);
@@ -243,6 +307,8 @@ function openWorkspaceSession(ws, preferredReportId) {
   state.homeGateOpen = false;
   state.unlockTarget = null;
   state.deleteTarget = null;
+  state.comparisonMode = false;
+  state.prevTB = null;
   state.savedComparison = null;
 
   const vault = loadVault();
@@ -259,12 +325,13 @@ function openWorkspaceSession(ws, preferredReportId) {
     if (targetRep.benchmarks) {
       state.settings.benchmarks = { ...state.settings.benchmarks, ...targetRep.benchmarks };
     }
-    hydrateReportIntoState(targetRep.tb, targetRep.fileName, false);
+    hydrateReportIntoState(targetRep.tb, targetRep.fileName, false, false);
   } else {
     state.activeReportId = null;
     vault.activeReportId = null;
     saveVault(vault);
     state.tb = null;
+    state.rawCurrentTb = null;
     state.statements = null;
     state.summary = null;
     state.ratios = null;
@@ -281,19 +348,35 @@ function openWorkspaceSession(ws, preferredReportId) {
 window.__mizanSetActiveTab = (tab) => { state.activeTab = tab; renderCurrentView(); };
 window.__mizanSetSubStmt = (sub) => { state.substmt = sub; state.activeTab = 'statements'; renderCurrentView(); };
 
+window.__mizanOpenComparisonDashboard = () => {
+  const reports = (state.activeWorkspace && state.activeWorkspace.reports) ? state.activeWorkspace.reports : [];
+  state.comparisonMode = true;
+  if (reports.length >= 2) {
+    const curRep = reports.find(r => r.id === state.activeReportId) || reports[0];
+    const prevRep = reports.find(r => r.id !== curRep.id) || reports[1];
+    activateFullComparison(curRep, prevRep);
+  } else {
+    renderCurrentView();
+  }
+};
+
+window.__mizanRunFullComparison = (curId, prevId) => {
+  const reports = (state.activeWorkspace && state.activeWorkspace.reports) ? state.activeWorkspace.reports : [];
+  const curRep = reports.find(r => r.id === curId);
+  const prevRep = reports.find(r => r.id === prevId);
+  if (curRep && prevRep) {
+    activateFullComparison(curRep, prevRep);
+  }
+};
+
 window.__mizanCompareFile = async (file) => {
   try {
     const prevTb = await loadCompareFile(file);
-    const otherStatements = buildStatements(prevTb);
-    const otherSummary = buildSummary(otherStatements);
-    const otherRatios = computeRatios(otherStatements, otherSummary, state.settings, prevTb);
-    state.savedComparison = buildComparisonModel('ext', file.name, otherSummary, otherRatios);
-    state.sourceChange = {
-      prev: fingerprintTB(prevTb), next: fingerprintTB(state.tb),
-      diff: diffTBs(prevTb, state.tb),
-    };
-    state.prevTB = prevTb;
-    renderCurrentView();
+    const curTb = state.rawCurrentTb || state.tb;
+    if (!curTb) return;
+    const fakeCurRep = { id: state.activeReportId || 'cur', period: state.period || state.fileName, fileName: state.fileName, tb: curTb };
+    const fakePrevRep = { id: 'ext_' + Date.now(), period: extractPeriodFromFilename(file.name) || file.name, fileName: file.name, tb: prevTb };
+    activateFullComparison(fakeCurRep, fakePrevRep);
   } catch (err) {
     console.error('compare failed', err);
   }
@@ -301,42 +384,11 @@ window.__mizanCompareFile = async (file) => {
 
 window.__mizanCompareSavedReport = (otherReportId) => {
   if (!state.activeWorkspace || !state.tb) return;
-  const rep = (state.activeWorkspace.reports || []).find(r => r.id === otherReportId);
-  if (!rep || !rep.tb) return;
-  const otherStatements = buildStatements(rep.tb);
-  const otherSummary = buildSummary(otherStatements);
-  const otherRatios = computeRatios(otherStatements, otherSummary, state.settings, rep.tb);
-  const label = rep.period || rep.fileName || 'Saved Budget';
-  state.prevTB = rep.tb;
-  state.savedComparison = buildComparisonModel(rep.id, label, otherSummary, otherRatios);
-  renderCurrentView();
+  const reports = state.activeWorkspace.reports || [];
+  const curRep = reports.find(r => r.id === state.activeReportId) || { id: 'cur', period: state.period, fileName: state.fileName, tb: state.rawCurrentTb || state.tb };
+  const prevRep = reports.find(r => r.id === otherReportId);
+  if (prevRep) activateFullComparison(curRep, prevRep);
 };
-
-function buildComparisonModel(otherId, otherLabel, otherSummary, otherRatios) {
-  const curK = state.summary.keyFigures;
-  const othK = otherSummary.keyFigures;
-  const curCr = (state.ratios || []).find(r => r.key === 'current_ratio');
-  const othCr = (otherRatios || []).find(r => r.key === 'current_ratio');
-  return {
-    otherReportId: otherId,
-    otherLabel,
-    rows: [
-      { ar: 'إجمالي الأصول', en: 'Total Assets', cur: curK.totalAssets, other: othK.totalAssets },
-      { ar: 'إجمالي الإيرادات', en: 'Total Revenue', cur: curK.revenue, other: othK.revenue },
-      { ar: 'إجمالي المصروفات والمشتريات', en: 'Total Expenses', cur: curK.totalExpenses, other: othK.totalExpenses },
-      { ar: 'صافي الربح / (الخسارة)', en: 'Net Profit / (Loss)', cur: curK.netProfit, other: othK.netProfit },
-      { ar: 'النقد والبنوك', en: 'Cash & Banks', cur: curK.cash, other: othK.cash },
-      { ar: 'حقوق الملكية', en: 'Total Equity', cur: curK.equity, other: othK.equity },
-      {
-        ar: 'نسبة التداول',
-        en: 'Current Ratio',
-        cur: curCr && Number.isFinite(curCr.actual) ? curCr.actual : 0,
-        other: othCr && Number.isFinite(othCr.actual) ? othCr.actual : 0,
-        isRatio: true,
-      },
-    ],
-  };
-}
 
 window.__mizanSetBenchmark = (key, value) => {
   if (Number.isFinite(value) && value > 0 && state.tb) {
@@ -353,6 +405,8 @@ window.__mizanSwitchReport = (reportId) => {
   if (!state.activeWorkspace) return;
   const rep = (state.activeWorkspace.reports || []).find(r => r.id === reportId);
   if (!rep || !rep.tb) return;
+  state.comparisonMode = false;
+  state.prevTB = null;
   state.activeReportId = rep.id;
   state.period = rep.period || '';
   state.savedComparison = null;
@@ -363,10 +417,12 @@ window.__mizanSwitchReport = (reportId) => {
   const vault = loadVault();
   vault.activeReportId = rep.id;
   saveVault(vault);
-  hydrateReportIntoState(rep.tb, rep.fileName, false);
+  hydrateReportIntoState(rep.tb, rep.fileName, false, false);
 };
 
 window.__mizanLoadFileIntoWs = (file) => {
+  state.comparisonMode = false;
+  state.prevTB = null;
   state.activeReportId = null;
   state.period = '';
   state.savedComparison = null;
@@ -381,6 +437,8 @@ window.__mizanLoadFileIntoWs = (file) => {
 };
 
 window.__mizanLoadSampleIntoWs = async () => {
+  state.comparisonMode = false;
+  state.prevTB = null;
   state.activeReportId = null;
   state.period = '';
   state.savedComparison = null;
@@ -549,8 +607,11 @@ function homeHandlers() {
   };
 }
 
-function hydrateReportIntoState(tb, fileName, shouldPersist) {
+function hydrateReportIntoState(tb, fileName, shouldPersist, isMergedComparison = false) {
   document.getElementById('btn-download').hidden = false;
+  if (!isMergedComparison) {
+    state.rawCurrentTb = tb;
+  }
   const fp = fingerprintTB(tb);
   if (state.lastFingerprint && state.lastTB !== tb) {
     const d = diffTBs(state.lastTB, tb);
@@ -582,13 +643,18 @@ function hydrateReportIntoState(tb, fileName, shouldPersist) {
 }
 
 function onParsed(tb, fileName) {
-  hydrateReportIntoState(tb, fileName, true);
+  state.comparisonMode = false;
+  state.prevTB = null;
+  hydrateReportIntoState(tb, fileName, true, false);
 }
 
 function resetToHome() {
   document.getElementById('btn-download').hidden = true;
   document.body.classList.remove('is-dashboard');
   state.tb = null;
+  state.rawCurrentTb = null;
+  state.prevTB = null;
+  state.comparisonMode = false;
   state.statements = null;
   state.summary = null;
   state.ratios = null;

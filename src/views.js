@@ -1,18 +1,13 @@
-// Post-upload Full-Bleed Cool-Gray & Grained Sidebar Dashboard.
-// Features:
-// - Direct comparison between saved budgets/periods inside the same company workspace
-// - Accurate per-metric proportional scaling in the pixel-matrix chart
-// - Inline workspace switcher dropdown in sidebar with hashed PIN verification
-// - Quick Backup Export button right inside Workspace Tools
+// Post-upload Calm Luxury Dashboard with Full Two-Budget Comparison Dashboard Mode.
 
 let __pixelChartMode = 'ratios';
-let __chartTypeMode = 'bar'; // 5-mode switcher: bar | hbar | wave | donut | matrix
+let __donutSideMode = 'assets'; // assets | liabilities
+let __chartTypeMode = 'bar'; // bar | hbar | wave | donut | matrix
 let __dashSearchQuery = '';
 let __auditDrawerOpen = false;
 let __wsDropdownOpen = false;
 let __ddUnlockTarget = null;
 let __ddPinError = false;
-let __comparePanelOpen = false;
 
 const SVG_ICONS = {
   overview: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
@@ -86,34 +81,18 @@ function renderAppView(state, activeTab) {
       text: t('source.totals_dishonest').replace('{diff}', fmtAmount(c.balanceDiff)),
     });
   }
-  if (state.statements.priorIntegrity && !state.statements.priorIntegrity.ok) {
-    noticeItems.push({
-      id: 'prior-warning',
-      text: t('unbalanced.prior_mismatch').replace('{missing}', String(state.statements.priorIntegrity.orphanHints.length || '؟')),
-    });
-  }
-  if (state.sourceChange && (state.sourceChange.diff.removed.length || state.sourceChange.diff.added.length || state.sourceChange.diff.changed.length)) {
-    noticeItems.push({
-      id: 'source-change',
-      text: t('source.changed')
-        .replace('{removed}', String(state.sourceChange.diff.removed.length))
-        .replace('{added}', String(state.sourceChange.diff.added.length))
-        .replace('{changed}', String(state.sourceChange.diff.changed.length))
-        .replace('{effect}', fmtAmount(state.sourceChange.diff.effectOnB.removed + state.sourceChange.diff.effectOnB.added + state.sourceChange.diff.effectOnB.changed)),
-    });
-  }
 
-  const comparePanelHtml = renderSavedComparisonPanel(state, periodDisplay);
+  const comparisonSelectorBar = state.comparisonMode ? renderComparisonSelectorBar(state) : '';
 
   let mainBody = '';
   if (tab === 'overview') {
-    mainBody = renderOverviewDashboard(state, companyDisplay, periodDisplay, noticeItems, comparePanelHtml);
+    mainBody = renderOverviewDashboard(state, companyDisplay, periodDisplay, noticeItems, comparisonSelectorBar);
   } else if (tab === 'statements') {
-    mainBody = comparePanelHtml + renderStatementsView(state, state.substmt);
+    mainBody = comparisonSelectorBar + renderStatementsView(state, state.substmt);
   } else if (tab === 'ratios') {
-    mainBody = comparePanelHtml + renderRatiosView(state);
+    mainBody = comparisonSelectorBar + renderRatiosView(state);
   } else if (tab === 'charts') {
-    mainBody = comparePanelHtml + renderBespokeChartsView(state, companyDisplay, periodDisplay);
+    mainBody = comparisonSelectorBar + renderBespokeChartsView(state, companyDisplay, periodDisplay);
   }
 
   app.innerHTML = `
@@ -132,87 +111,73 @@ function renderAppView(state, activeTab) {
 }
 
 // ============================================================================
-// SAVED BUDGETS COMPARISON PANEL
+// FULL TWO-BUDGET COMPARISON SELECTOR BAR
 // ============================================================================
 
-function renderSavedComparisonPanel(state, currentPeriodLabel) {
+function renderComparisonSelectorBar(state) {
   const reports = (state.activeWorkspace && state.activeWorkspace.reports) ? state.activeWorkspace.reports : [];
-  const otherReports = reports.filter(r => r.id !== state.activeReportId && r.tb);
-  const isOpen = __comparePanelOpen || Boolean(state.savedComparison);
-
-  const pillsHtml = otherReports.map(rep => {
-    const isAct = state.savedComparison && state.savedComparison.otherReportId === rep.id;
-    const lbl = rep.period || rep.fileName || 'Budget';
-    return `<button type="button" class="cmp-target-pill${isAct ? ' active' : ''}" data-compare-saved="${escAttr(rep.id)}">${escHtml(lbl)}</button>`;
+  const optionsHtml = (selectedId) => reports.map(r => {
+    const lbl = r.period || r.fileName || 'Budget';
+    return `<option value="${escAttr(r.id)}" ${r.id === selectedId ? 'selected' : ''}>${escHtml(lbl)}</option>`;
   }).join('');
 
-  let comparisonTableHtml = '';
-  if (state.savedComparison) {
-    const cmp = state.savedComparison;
-    const rowsHtml = cmp.rows.map(r => {
-      const delta = r.cur - r.other;
-      const pct = Math.abs(r.other) > 0.01 ? ((delta / Math.abs(r.other)) * 100).toFixed(1) + '%' : '—';
-      const sign = delta > 0 ? '+' : '';
-      return `
-        <tr>
-          <td><strong>${escHtml(lang === 'ar' ? r.ar : r.en)}</strong></td>
-          <td class="num">${r.isRatio ? fmtRatio(r.cur, 'x') : fmtAmount(r.cur)}</td>
-          <td class="num">${r.isRatio ? fmtRatio(r.other, 'x') : fmtAmount(r.other)}</td>
-          <td class="num" style="color:${delta >= 0 ? 'var(--green)' : 'var(--red)'}; font-weight:600;">
-            ${r.isRatio ? (sign + delta.toFixed(2) + 'x') : (sign + fmtAmount(delta))}
-          </td>
-          <td class="num">${delta >= 0 && pct !== '—' ? '+' + pct : pct}</td>
-        </tr>
-      `;
-    }).join('');
-
-    comparisonTableHtml = `
-      <div style="margin-top:14px; background:#ffffff; border:1px solid var(--line); border-radius:12px; overflow:hidden;">
-        <table class="stmt-table">
-          <thead>
-            <tr>
-              <th>${t('stmt.line')}</th>
-              <th class="num">${escHtml(currentPeriodLabel)} (${lang === 'ar' ? 'الحالية' : 'Current'})</th>
-              <th class="num">${escHtml(cmp.otherLabel)}</th>
-              <th class="num">${t('yoy.variance')}</th>
-              <th class="num">%</th>
-            </tr>
-          </thead>
-          <tbody>${rowsHtml}</tbody>
-        </table>
-      </div>
-    `;
-  }
-
   return `
-    <div class="compare-panel" id="compare-panel" ${isOpen ? '' : 'hidden'}>
-      <div class="compare-panel-head">
-        <span class="compare-panel-title">
-          ${lang === 'ar'
-            ? `مقارنة ميزانية «${escHtml(currentPeriodLabel)}» مع:`
-            : `Compare "${escHtml(currentPeriodLabel)}" against:`}
-        </span>
-        <div class="compare-pills-row">
-          ${otherReports.length > 0
-            ? pillsHtml
-            : `<span class="muted-note">${lang === 'ar' ? 'لا توجد ميزانية ثانية محفوظة بعد — أضف ميزانية أخرى للمقارنة الفورية' : 'No second saved budget yet — add another budget to compare'}</span>`}
-          <button type="button" class="sleek-btn ghost" id="btn-compare-external">${lang === 'ar' ? 'أو ملف خارجي (.xlsx)' : 'Or external .xlsx'}</button>
-          <button type="button" class="sleek-btn ghost" id="btn-close-compare">✕</button>
+    <div class="panel-card" style="background:linear-gradient(135deg, #EFF6FF 0%, #F8FAFC 100%); border:1px solid #BFDBFE; margin-bottom:18px; padding:16px 20px;">
+      <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:14px;">
+        <div style="display:flex; align-items:center; gap:10px;">
+          <span style="display:inline-flex; align-items:center; justify-content:center; width:34px; height:34px; border-radius:10px; background:#1E3A8A; color:#fff;">
+            ${SVG_ICONS.compare}
+          </span>
+          <div>
+            <div style="font-weight:700; font-size:0.96rem; color:#1E3A8A;">
+              ${lang === 'ar' ? 'لوحة مقارنة الميزانيات الشاملة (v8)' : 'Full Two-Budget Comparison Dashboard (v8)'}
+            </div>
+            <div style="font-size:0.78rem; color:#475569;">
+              ${lang === 'ar'
+                ? 'جميع القوائم المالية والنسب والتدفقات النقدية وملف الإكسيل الـ 12 شيت تعرض المقارنة الكاملة بين الفترتين'
+                : 'All statements, ratios, cash flows & 12-sheet Excel export reflect the full comparison'}
+            </div>
+          </div>
         </div>
+
+        ${reports.length >= 2 ? `
+          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+            <label style="font-size:0.8rem; font-weight:600; color:#1E293B;">
+              ${lang === 'ar' ? 'الحالية (الأحدث):' : 'Current:'}
+              <select id="cmp-select-cur" style="margin-inline-start:6px; padding:7px 12px; border-radius:9px; border:1px solid #CBD5E1; background:#fff; font-weight:600;">
+                ${optionsHtml(state.compareCurId)}
+              </select>
+            </label>
+            <label style="font-size:0.8rem; font-weight:600; color:#1E293B;">
+              ${lang === 'ar' ? 'السابقة (المقارنة):' : 'Previous:'}
+              <select id="cmp-select-prev" style="margin-inline-start:6px; padding:7px 12px; border-radius:9px; border:1px solid #CBD5E1; background:#fff; font-weight:600;">
+                ${optionsHtml(state.comparePrevId)}
+              </select>
+            </label>
+            <button type="button" class="ctrl-pill dark" id="btn-apply-full-cmp">
+              ${lang === 'ar' ? 'تحديث المقارنة' : 'Apply'}
+            </button>
+          </div>
+        ` : `
+          <div style="display:flex; align-items:center; gap:10px;">
+            <span class="muted-note">${lang === 'ar' ? 'ارفع ميزانية ثانية لتفعيل المقارنة الكاملة بين فترتين' : 'Upload a second budget to compare two periods'}</span>
+            <button type="button" class="ctrl-pill dark" id="btn-compare-external">${lang === 'ar' ? '+ رفع ميزانية للمقارنة' : '+ Upload Budget'}</button>
+          </div>
+        `}
       </div>
-      ${comparisonTableHtml}
     </div>
   `;
 }
 
 // ============================================================================
-// SIDEBAR WITH INLINE WORKSPACE SWITCHER & BACKUP TOOL
+// SIDEBAR WITH SEPARATE SINGLE BUDGETS & COMPARISON DASHBOARD MODE
 // ============================================================================
 
 function renderSidebar(state, activeTab, companyDisplay) {
   const menuTitle = lang === 'ar' ? 'القائمة الرئيسية' : 'MAIN MENU';
-  const budgetsTitle = lang === 'ar' ? 'الميزانيات والفترات' : 'BUDGETS & PERIODS';
-  const toolsTitle = lang === 'ar' ? 'أدوات التدقيق والنسخ' : 'WORKSPACE & BACKUP';
+  const budgetsTitle = lang === 'ar' ? 'الميزانيات الفردية' : 'SINGLE BUDGETS';
+  const compareTitle = lang === 'ar' ? 'مقارنة الميزانيات' : 'BUDGET COMPARISON';
+  const toolsTitle = lang === 'ar' ? 'أدوات النسخ والبوابة' : 'VAULT & BACKUP';
 
   const allWorkspaces = (typeof getWorkspacesList === 'function' ? getWorkspacesList() : []) || [];
   const ddItems = allWorkspaces.map(ws => {
@@ -260,7 +225,7 @@ function renderSidebar(state, activeTab, companyDisplay) {
 
   const reports = (state.activeWorkspace && state.activeWorkspace.reports) ? state.activeWorkspace.reports : [];
   const periodItems = reports.map(rep => {
-    const isAct = rep.id === state.activeReportId;
+    const isAct = !state.comparisonMode && rep.id === state.activeReportId;
     const lbl = rep.period || rep.fileName || 'Period';
     return `
       <button type="button" class="sb-nav-btn${isAct ? ' active' : ''}" data-switch-report="${escAttr(rep.id)}">
@@ -308,12 +273,18 @@ function renderSidebar(state, activeTab, companyDisplay) {
         <div class="sb-short-divider"></div>
 
         <div class="sb-section">
-          <div class="sb-section-label">${toolsTitle}</div>
-          <button type="button" class="sb-nav-btn${__comparePanelOpen ? ' active' : ''}" id="btn-compare" data-testid="btn-compare">
+          <div class="sb-section-label">${compareTitle}</div>
+          <button type="button" class="sb-nav-btn${state.comparisonMode ? ' active' : ''}" id="btn-compare" data-testid="btn-compare">
             ${SVG_ICONS.compare}
-            <span>${lang === 'ar' ? 'مقارنة بميزان سابق' : 'Compare Budgets'}</span>
+            <span>${lang === 'ar' ? 'داشبورد مقارنة الميزانيات' : 'Full Budget Comparison'}</span>
           </button>
           <input type="file" id="compare-input" accept=".xlsx" hidden>
+        </div>
+
+        <div class="sb-short-divider"></div>
+
+        <div class="sb-section">
+          <div class="sb-section-label">${toolsTitle}</div>
           <button type="button" class="sb-nav-btn" id="sb-export-backup">
             ${SVG_ICONS.download}
             <span>${lang === 'ar' ? 'نسخة احتياطية (.json)' : 'Backup Vault (.json)'}</span>
@@ -347,7 +318,9 @@ function renderSidebar(state, activeTab, companyDisplay) {
 
 function renderMainTopbar(state, tab, companyDisplay) {
   const tabNames = {
-    overview: t('tabs.overview'),
+    overview: state.comparisonMode
+      ? (lang === 'ar' ? 'داشبورد مقارنة الميزانيات' : 'Comparison Dashboard')
+      : t('tabs.overview'),
     statements: t('tabs.statements'),
     ratios: t('tabs.ratios'),
     charts: t('tabs.charts'),
@@ -379,11 +352,13 @@ function renderMainTopbar(state, tab, companyDisplay) {
 }
 
 // ============================================================================
-// OVERVIEW DASHBOARD
+// CALM & SPACIOUS OVERVIEW DASHBOARD (2-Column Chart Grid — Zero Overflow)
 // ============================================================================
 
-function renderOverviewDashboard(state, companyDisplay, periodDisplay, noticeItems, comparePanelHtml) {
+function renderOverviewDashboard(state, companyDisplay, periodDisplay, noticeItems, comparisonSelectorBar) {
   const k = state.summary.keyFigures;
+  const p = state.statements.position;
+  const inc = state.statements.income;
 
   const noticePillHtml = noticeItems.length > 0 ? `
     <button type="button" class="ctrl-pill notice-pill" id="btn-toggle-audit-drawer">
@@ -400,6 +375,13 @@ function renderOverviewDashboard(state, companyDisplay, periodDisplay, noticeIte
         </div>
       `).join('')}
     </div>` : '';
+
+  const fmtDeltaSub = (cur, prev, fallback) => {
+    if (!state.comparisonMode || !Number.isFinite(prev) || Math.abs(prev) < 0.01) return fallback;
+    const pct = ((cur - prev) / Math.abs(prev)) * 100;
+    const sign = pct >= 0 ? '+' : '';
+    return `${sign}${pct.toFixed(1)}% ${lang === 'ar' ? 'عن السابق' : 'vs prior'}`;
+  };
 
   const kpiCard = (label, value, sub, sparkHeights, highlight = false) => `
     <div class="nkpi-outer">
@@ -429,36 +411,39 @@ function renderOverviewDashboard(state, companyDisplay, periodDisplay, noticeIte
     [42, 64, 50, 92, 58, 70, 46],
   ];
   const L = l => (lang === 'ar' ? l[0] : l[1]);
+  const cr = (state.ratios || []).find(r => r.key === 'current_ratio');
+
   const nestedKpis = `
     <div class="nested-kpi-grid">
       ${kpiCard(L(['إجمالي الأصول', 'TOTAL ASSETS']), fmtAmount(k.totalAssets),
-        `${state.tb.leaves.length} ${lang === 'ar' ? 'حساب فرعي' : 'accounts'}`, SPARKS[0])}
+        fmtDeltaSub(k.totalAssets, p.totalAssetsPrev, `${state.tb.leaves.length} ${lang === 'ar' ? 'حساب فرعي' : 'accounts'}`), SPARKS[0])}
       ${kpiCard(L(['إجمالي الالتزامات', 'TOTAL LIABILITIES']), fmtAmount(k.totalLiabilities),
-        `${lang === 'ar' ? 'خصوم متداولة' : 'Current'} ${fmtAmount(k.currentLiabilities)}`, SPARKS[1])}
+        fmtDeltaSub(k.totalLiabilities, p.totalLiabilitiesPrev, `${lang === 'ar' ? 'خصوم متداولة' : 'Current'} ${fmtAmount(k.currentLiabilities)}`), SPARKS[1])}
       ${kpiCard(L(['إجمالي حقوق الملكية', 'TOTAL EQUITY']), fmtAmount(k.equity),
-        `${lang === 'ar' ? 'رأس المال ونتيجة الفترة' : 'Capital + period result'}`, SPARKS[2])}
+        fmtDeltaSub(k.equity, p.totalEquityPrev, `${lang === 'ar' ? 'رأس المال ونتيجة الفترة' : 'Capital + period result'}`), SPARKS[2], true)}
       ${kpiCard(L(['نسبة التداول', 'CURRENT RATIO']),
-        (() => { const cr = (state.ratios || []).find(r => r.key === 'current_ratio');
-          return cr && Number.isFinite(cr.actual) ? cr.actual.toFixed(2) + 'x' : '—'; })(),
-        `${lang === 'ar' ? 'الأصول المتداولة ÷ الخصوم المتداولة' : 'Current assets ÷ current liabilities'}`,
+        cr && Number.isFinite(cr.actual) ? cr.actual.toFixed(2) + 'x' : '—',
+        cr && Number.isFinite(cr.previous) && state.comparisonMode
+          ? `${lang === 'ar' ? 'السابق:' : 'Prior:'} ${cr.previous.toFixed(2)}x`
+          : `${lang === 'ar' ? 'المعيار البنكي: 1.50x' : 'Benchmark: 1.50x'}`,
         SPARKS[3], true)}
       ${kpiCard(L(['إجمالي الإيرادات', 'TOTAL REVENUE']), fmtAmount(k.revenue),
-        `${lang === 'ar' ? 'نشاط + إيجارات' : 'Operating + rentals'}`, SPARKS[4])}
+        fmtDeltaSub(k.revenue, inc.revenuePrev, `${lang === 'ar' ? 'نشاط + إيجارات' : 'Operating + rentals'}`), SPARKS[4], true)}
       ${kpiCard(L(['إجمالي التكاليف والمصروفات', 'TOTAL COSTS & EXPENSES']), fmtAmount(k.totalExpenses),
-        k.revenue > 0 ? `${lang === 'ar' ? 'من الإيراد' : 'of revenue'} ${fmtPct(k.totalExpenses / k.revenue)}` : '—', SPARKS[5])}
+        fmtDeltaSub(k.totalExpenses, inc.prevDirectCosts + inc.prevBelowGross, k.revenue > 0 ? `${lang === 'ar' ? 'من الإيراد' : 'of revenue'} ${fmtPct(k.totalExpenses / k.revenue)}` : '—'), SPARKS[5])}
       ${kpiCard(L(['مجمل الربح', 'GROSS PROFIT']), fmtAmount(k.grossProfit),
         k.revenue > 0 ? `${lang === 'ar' ? 'هامش' : 'Margin'} ${fmtPct(k.grossProfit / k.revenue)}` : '—', SPARKS[6])}
       ${kpiCard(L(['صافي ربح الفترة', 'NET PROFIT']), fmtAmount(k.netProfit),
-        k.revenue > 0 ? `${lang === 'ar' ? 'هامش' : 'Margin'} ${fmtPct(k.netProfit / k.revenue)}` : '—',
+        fmtDeltaSub(k.netProfit, inc.prevNetProfit, k.revenue > 0 ? `${lang === 'ar' ? 'هامش' : 'Margin'} ${fmtPct(k.netProfit / k.revenue)}` : '—'),
         SPARKS[7], k.netProfit >= 0)}
     </div>
   `;
 
+  // Balanced 2-column grid (1.35fr 1fr) — spacious, calm, and never overflows!
   const chartsRow = `
-    <div class="dash-mid-grid" style="grid-template-columns: 1.6fr 1fr 1fr;">
+    <div class="dash-mid-grid">
       ${renderPixelMatrixPanel(state)}
-      ${renderStructureDonutPanel(state, 'assets')}
-      ${renderStructureDonutPanel(state, 'liabilities')}
+      ${renderUnifiedStructureDonutPanel(state)}
     </div>
   `;
 
@@ -475,10 +460,103 @@ function renderOverviewDashboard(state, companyDisplay, periodDisplay, noticeIte
       </div>
     </div>
     ${auditDrawerHtml}
-    ${comparePanelHtml}
+    ${comparisonSelectorBar}
     ${nestedKpis}
     ${chartsRow}
     ${bottomTable}
+  `;
+}
+
+// ============================================================================
+// UNIFIED STRUCTURE DONUT PANEL (Clean Toggle: Assets | Liabilities & Equity)
+// ============================================================================
+
+const STRUCT_COLORS = ['#1E3A8A', '#D95D39', '#1E293B', '#0E7490', '#64748B', '#94A3B8'];
+
+function structureDonutData(state, which) {
+  const p = state.statements.position;
+  if (which === 'assets') {
+    const lines = p.lines.filter(l =>
+      ['banks', 'receivables', 'wip', 'other_debit', 'fixed_assets', 'inv_re', 'inv_funds', 'related_dr'].includes(l.key)
+      && Math.abs(l.cur) > 0.01);
+    return {
+      title: lang === 'ar' ? 'توزيع هيكل الأصول' : 'ASSET STRUCTURE',
+      center: lang === 'ar' ? 'إجمالي الأصول' : 'Total Assets',
+      total: p.totalAssets,
+      items: lines.map(l => ({ label: lang === 'ar' ? l.ar : l.en, val: l.cur })),
+    };
+  }
+  const lines = p.lines.filter(l =>
+    ['suppliers', 'overdraft', 'other_credit', 'related_cr', 'loans_lt', 'emp_prov', 'inv_loss'].includes(l.key)
+    && Math.abs(l.cur) > 0.01);
+  const eqItems = [{ label: lang === 'ar' ? 'إجمالي حقوق الملكية' : 'Total Equity', val: p.totalEquity }];
+  return {
+    title: lang === 'ar' ? 'هيكل الالتزامات والملكية' : 'LIABILITIES & EQUITY',
+    center: lang === 'ar' ? 'الالتزامات والملكية' : 'Liab. & Equity',
+    total: p.totalLiabilities + p.totalEquity,
+    items: [...lines.map(l => ({ label: lang === 'ar' ? l.ar : l.en, val: l.cur })), ...eqItems],
+  };
+}
+
+function renderUnifiedStructureDonutPanel(state) {
+  const data = structureDonutData(state, __donutSideMode);
+  const positive = data.items.filter(i => i.val > 0);
+  const total = positive.reduce((a, i) => a + i.val, 0) || 1;
+
+  const R = 74;
+  const CIRC = 2 * Math.PI * R;
+  let offset = 0;
+  const segments = positive.map((it, idx) => {
+    const frac = it.val / total;
+    const dash = frac * CIRC;
+    const seg = `<circle cx="100" cy="100" r="${R}" fill="none" stroke="${STRUCT_COLORS[idx % STRUCT_COLORS.length]}" stroke-width="24"
+      stroke-dasharray="${dash.toFixed(2)} ${(CIRC - dash).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" />`;
+    offset += dash;
+    return seg;
+  }).join('');
+
+  const legend = positive.map((it, idx) => {
+    const pct = ((it.val / total) * 100).toFixed(1) + '%';
+    return `
+      <div class="donut-legend-row">
+        <div class="donut-legend-left">
+          <span class="donut-swatch" style="background:${STRUCT_COLORS[idx % STRUCT_COLORS.length]};"></span>
+          <span class="donut-legend-name">${escHtml(it.label)}</span>
+        </div>
+        <span class="donut-legend-val">${pct}</span>
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <div class="panel-card">
+      <div class="panel-head">
+        <span class="panel-title">${escHtml(data.title)}</span>
+        <div class="seg-toggle">
+          <button type="button" class="${__donutSideMode === 'assets' ? 'active' : ''}" data-donut-side="assets">
+            ${lang === 'ar' ? 'الأصول' : 'Assets'}
+          </button>
+          <button type="button" class="${__donutSideMode === 'liabilities' ? 'active' : ''}" data-donut-side="liabilities">
+            ${lang === 'ar' ? 'الالتزامات والملكية' : 'Liab & Eq'}
+          </button>
+        </div>
+      </div>
+      <div class="donut-layout">
+        <div class="donut-svg-wrap">
+          <svg viewBox="0 0 200 200" width="200" height="200" style="transform:rotate(-90deg);">
+            <circle cx="100" cy="100" r="${R}" fill="none" stroke="#eff0f4" stroke-width="24" />
+            ${segments}
+          </svg>
+          <div class="donut-center-label">
+            <span>${escHtml(data.center)}</span>
+            <strong>${formatCompactAxis(data.total)}</strong>
+          </div>
+        </div>
+        <div class="donut-legend-list">
+          ${legend}
+        </div>
+      </div>
+    </div>
   `;
 }
 
@@ -498,21 +576,31 @@ function shortRatioTitle(r) {
     current_ratio: 'التداول',
     quick_ratio: 'السريعة',
     cash_ratio: 'النقدية',
+    wip_turnover: 'دوران المخزون',
+    collection_days: 'التحصيل',
+    debt_to_assets: 'الديون/الأصول',
     debt_to_equity: 'المديونية',
+    equity_multiplier: 'المضاعف',
+    lt_debt_to_equity: 'القروض/الملكية',
     gross_margin: 'مجمل الربح',
     net_margin: 'صافي الربح',
     roe: 'العائد للملكية',
-    roa: 'العائد للأصول',
+    expense_ratio: 'المصاريف',
   };
   const mapEn = {
     current_ratio: 'Current',
     quick_ratio: 'Quick',
     cash_ratio: 'Cash',
+    wip_turnover: 'Turnover',
+    collection_days: 'Days',
+    debt_to_assets: 'Debt/Ast',
     debt_to_equity: 'Debt/Eq',
+    equity_multiplier: 'Eq.Mult',
+    lt_debt_to_equity: 'LT/Eq',
     gross_margin: 'Gross %',
     net_margin: 'Net %',
     roe: 'ROE %',
-    roa: 'ROA %',
+    expense_ratio: 'Exp %',
   };
   return (lang === 'ar' ? mapAr[r.key] : mapEn[r.key]) || (lang === 'ar' ? r.ar : r.en);
 }
@@ -583,91 +671,6 @@ function getPixelSeries(state, mode) {
       actualFmt: fmtAmount(s.current),
     })),
   };
-}
-
-// ============================================================================
-// STRUCTURE DONUTS (v8): assets | liabilities & equity — side by side
-// ============================================================================
-
-const STRUCT_COLORS = ['#1E3A8A', '#D95D39', '#1E293B', '#64748B', '#0E7490', '#94A3B8'];
-
-function structureDonutData(state, which) {
-  const p = state.statements.position;
-  if (which === 'assets') {
-    const lines = p.lines.filter(l =>
-      ['banks', 'receivables', 'wip', 'other_debit', 'fixed_assets', 'inv_re', 'inv_funds', 'related_dr'].includes(l.key)
-      && Math.abs(l.cur) > 0.01);
-    return {
-      title: lang === 'ar' ? 'توزيع هيكل الأصول' : 'ASSET STRUCTURE',
-      center: lang === 'ar' ? 'إجمالي الأصول' : 'Total Assets',
-      total: p.totalAssets,
-      items: lines.map(l => ({ label: lang === 'ar' ? l.ar : l.en, val: l.cur })),
-    };
-  }
-  const lines = p.lines.filter(l =>
-    ['suppliers', 'overdraft', 'other_credit', 'related_cr', 'loans_lt', 'emp_prov', 'inv_loss'].includes(l.key)
-    && Math.abs(l.cur) > 0.01);
-  const eqItems = [{ label: lang === 'ar' ? 'إجمالي حقوق الملكية' : 'Total Equity', val: p.totalEquity }];
-  return {
-    title: lang === 'ar' ? 'توزيع هيكل الالتزامات وحقوق الملكية' : 'LIABILITIES & EQUITY STRUCTURE',
-    center: lang === 'ar' ? 'الالتزامات وحقوق الملكية' : 'Liab. & Equity',
-    total: p.totalLiabilities + p.totalEquity,
-    items: [...lines.map(l => ({ label: lang === 'ar' ? l.ar : l.en, val: l.cur })), ...eqItems],
-  };
-}
-
-function renderStructureDonutPanel(state, which) {
-  const data = structureDonutData(state, which);
-  const positive = data.items.filter(i => i.val > 0);
-  const total = positive.reduce((a, i) => a + i.val, 0) || 1;
-
-  const R = 66;
-  const CIRC = 2 * Math.PI * R;
-  let offset = 0;
-  const segments = positive.map((it, idx) => {
-    const frac = it.val / total;
-    const dash = frac * CIRC;
-    const seg = `<circle cx="90" cy="90" r="${R}" fill="none" stroke="${STRUCT_COLORS[idx % STRUCT_COLORS.length]}" stroke-width="22"
-      stroke-dasharray="${dash.toFixed(2)} ${(CIRC - dash).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" />`;
-    offset += dash;
-    return seg;
-  }).join('');
-
-  const legend = positive.map((it, idx) => {
-    const pct = ((it.val / total) * 100).toFixed(1) + '%';
-    return `
-      <div class="donut-legend-row" style="padding:4px 8px; font-size:0.78rem;">
-        <div class="donut-legend-left">
-          <span class="donut-swatch" style="background:${STRUCT_COLORS[idx % STRUCT_COLORS.length]};"></span>
-          <span class="donut-legend-name">${escHtml(it.label)}</span>
-        </div>
-        <span class="donut-legend-val">${pct}</span>
-      </div>
-    `;
-  }).join('');
-
-  return `
-    <div class="panel-card">
-      <div class="panel-head">
-        <span class="panel-title">${escHtml(data.title)}</span>
-      </div>
-      <div class="donut-layout" style="gap:14px;">
-        <div class="donut-svg-wrap" style="width:180px; height:180px;">
-          <svg viewBox="0 0 180 180" width="180" height="180" style="transform:rotate(-90deg);">
-            <circle cx="90" cy="90" r="${R}" fill="none" stroke="#eff0f4" stroke-width="22" />
-            ${segments}
-          </svg>
-          <div class="donut-center-label">
-            <span style="font-size:0.66rem;">${escHtml(data.center)}</span>
-            <strong style="font-size:0.88rem;">${formatCompactAxis(data.total)}</strong>
-          </div>
-        </div>
-        <div class="donut-legend-list" style="min-width:140px; gap:6px;">
-          ${legend}
-        </div>
-      </div>
-    </div>
-  `;
 }
 
 function renderPixelMatrixPanel(state) {
@@ -750,64 +753,7 @@ function renderPixelMatrixPanel(state) {
 }
 
 // ============================================================================
-// RIGHT CHART CARD: TALL THIN VERTICAL BARS
-// ============================================================================
-
-function renderAssetThinBarsPanel(state) {
-  const p = state.statements.position;
-  const k = state.summary.keyFigures;
-  const cr = (state.ratios || []).find(r => r.key === 'current_ratio');
-
-  const items = [
-    { label: lang === 'ar' ? 'النقد' : 'Cash', val: k.cash },
-    { label: lang === 'ar' ? 'العملاء' : 'Recv', val: k.receivables },
-    { label: lang === 'ar' ? 'متداولة' : 'Curr', val: p.sections.currentAssets.current },
-    { label: lang === 'ar' ? 'ثابتة' : 'Fixed', val: p.sections.nonCurrentAssets.current },
-    { label: lang === 'ar' ? 'الأصول' : 'Assets', val: p.totalAssets },
-    { label: lang === 'ar' ? 'خصوم.م' : 'C.Liab', val: p.sections.currentLiabilities.current },
-    { label: lang === 'ar' ? 'الحقوق' : 'Equity', val: k.equity },
-    { label: lang === 'ar' ? 'الإيراد' : 'Rev', val: k.revenue },
-    { label: lang === 'ar' ? 'المصروف' : 'Exp', val: k.totalExpenses },
-  ];
-  const maxV = Math.max(...items.map(i => Math.abs(i.val)), 1);
-
-  const barsHtml = items.map((it, i) => {
-    const pct = Math.min(100, Math.max(8, Math.round((Math.abs(it.val) / maxV) * 100)));
-    return `
-      <div class="tbar-col" title="${escAttr(it.label + ': ' + fmtAmount(it.val))}">
-        <div class="tbar-track">
-          <div class="tbar-fill" style="height:${pct}%; animation-delay:${(i * 0.05).toFixed(2)}s"></div>
-        </div>
-      </div>
-    `;
-  }).join('');
-
-  const labelsHtml = items.map(it => `<span>${escHtml(it.label)}</span>`).join('');
-  const insightText = cr && Number.isFinite(cr.actual)
-    ? (lang === 'ar'
-        ? `مؤشر السيولة: <strong>${cr.actual.toFixed(2)}x</strong> (المعيار ${cr.benchmark}x)`
-        : `Audit insight: <strong>Liquidity ${cr.actual.toFixed(2)}x</strong> vs ${cr.benchmark}x target`)
-    : (lang === 'ar' ? 'توزيع بنود الميزانية' : 'Ledger structure breakdown');
-
-  return `
-    <div class="panel-card">
-      <div class="panel-head">
-        <span class="panel-title">${lang === 'ar' ? 'هيكل الأصول والتمويل' : 'ASSET & RATIO BREAKDOWN'}</span>
-      </div>
-      <div class="panel-sub-row" style="margin-bottom: 10px;">
-        <div class="panel-big-stat">
-          <strong>${fmtAmount(p.totalAssets)}</strong>
-        </div>
-      </div>
-      <div class="insight-pill">${insightText}</div>
-      <div class="thin-bars-wrap">${barsHtml}</div>
-      <div class="tbar-labels">${labelsHtml}</div>
-    </div>
-  `;
-}
-
-// ============================================================================
-// BESPOKE MONOCHROME CHARTS TAB (5-Mode Switcher Synced with Excel Export)
+// BESPOKE CHARTS TAB (5-Mode Switcher Synced with Excel Export)
 // ============================================================================
 
 function renderBespokeChartsView(state, companyDisplay, periodDisplay) {
@@ -833,11 +779,7 @@ function renderBespokeChartsView(state, companyDisplay, periodDisplay) {
   if (activeMode === 'matrix') {
     mainVisual = renderPixelMatrixPanel(state);
   } else if (activeMode === 'donut') {
-    mainVisual = `
-      <div class="charts-grid">
-        ${renderStructureDonutPanel(state, 'assets')}
-        ${renderStructureDonutPanel(state, 'liabilities')}
-      </div>`;
+    mainVisual = renderUnifiedStructureDonutPanel(state);
   } else {
     const secKeys = ['currentAssets', 'nonCurrentAssets', 'currentLiabilities', 'nonCurrentLiabilities', 'equity'];
     const secs = secKeys.map(kk => p.sections[kk]);
@@ -1055,14 +997,14 @@ function renderExecutiveSummaryTable(state) {
     {
       name: lang === 'ar' ? 'إجمالي الإيرادات' : 'Total Revenue',
       cur: i.revenue,
-      prev: 0,
+      prev: i.revenuePrev,
       status: i.revenue > 0 ? 'ok' : 'warn',
       note: lang === 'ar' ? 'قائمة الدخل' : 'Income Statement',
     },
     {
       name: lang === 'ar' ? 'صافي الربح / (الخسارة)' : 'Net Profit / (Loss)',
       cur: i.netProfit,
-      prev: 0,
+      prev: i.prevNetProfit,
       status: i.netProfit >= 0 ? 'ok' : 'warn',
       note: c.balanced ? (lang === 'ar' ? 'مدقق حسابياً' : 'Audited') : (lang === 'ar' ? 'يتطلب مراجعة التوازن' : 'Needs Review'),
     },
@@ -1135,7 +1077,6 @@ function wireDashboardShell(app, state) {
 
   app.querySelectorAll('[data-switch-report]').forEach(btn => {
     btn.addEventListener('click', () => {
-      state.savedComparison = null;
       if (window.__mizanSwitchReport) window.__mizanSwitchReport(btn.dataset.switchReport);
     });
   });
@@ -1153,7 +1094,6 @@ function wireDashboardShell(app, state) {
     sbInp.value = '';
   });
 
-  // Inline Workspace Switcher Dropdown inside Sidebar
   document.getElementById('sb-switch-ws')?.addEventListener('click', (e) => {
     e.stopPropagation();
     __wsDropdownOpen = !__wsDropdownOpen;
@@ -1181,7 +1121,6 @@ function wireDashboardShell(app, state) {
       } else {
         __wsDropdownOpen = false;
         __ddUnlockTarget = null;
-        state.savedComparison = null;
         if (typeof openWorkspaceSession === 'function') openWorkspaceSession(ws, null);
       }
     });
@@ -1199,7 +1138,6 @@ function wireDashboardShell(app, state) {
         __wsDropdownOpen = false;
         __ddUnlockTarget = null;
         __ddPinError = false;
-        state.savedComparison = null;
         if (typeof openWorkspaceSession === 'function') openWorkspaceSession(ws, null);
       } else {
         __ddPinError = true;
@@ -1214,7 +1152,6 @@ function wireDashboardShell(app, state) {
   const goWorkspaces = () => {
     __wsDropdownOpen = false;
     __ddUnlockTarget = null;
-    state.savedComparison = null;
     const btnNew = document.getElementById('btn-new');
     if (btnNew) btnNew.click();
   };
@@ -1241,20 +1178,20 @@ function wireDashboardShell(app, state) {
     if (drawer) drawer.hidden = !__auditDrawerOpen;
   });
 
-  // Saved Budgets Comparison Panel toggle & selection
+  // Full Two-Budget Comparison Dashboard Mode
   const cmpBtn = document.getElementById('btn-compare');
   const cmpInp = document.getElementById('compare-input');
   if (cmpBtn) {
     cmpBtn.addEventListener('click', () => {
-      __comparePanelOpen = !__comparePanelOpen;
-      if (!__comparePanelOpen) state.savedComparison = null;
-      renderAppView(state, state.activeTab);
+      if (window.__mizanOpenComparisonDashboard) window.__mizanOpenComparisonDashboard();
     });
   }
-  document.getElementById('btn-close-compare')?.addEventListener('click', () => {
-    __comparePanelOpen = false;
-    state.savedComparison = null;
-    renderAppView(state, state.activeTab);
+  document.getElementById('btn-apply-full-cmp')?.addEventListener('click', () => {
+    const curSel = document.getElementById('cmp-select-cur');
+    const prevSel = document.getElementById('cmp-select-prev');
+    if (curSel && prevSel && window.__mizanRunFullComparison) {
+      window.__mizanRunFullComparison(curSel.value, prevSel.value);
+    }
   });
   document.getElementById('btn-compare-external')?.addEventListener('click', () => {
     if (cmpInp) cmpInp.click();
@@ -1266,9 +1203,11 @@ function wireDashboardShell(app, state) {
       cmpInp.value = '';
     });
   }
-  app.querySelectorAll('[data-compare-saved]').forEach(btn => {
+
+  app.querySelectorAll('[data-donut-side]').forEach(btn => {
     btn.addEventListener('click', () => {
-      if (window.__mizanCompareSavedReport) window.__mizanCompareSavedReport(btn.dataset.compareSaved);
+      __donutSideMode = btn.dataset.donutSide;
+      renderAppView(state, state.activeTab);
     });
   });
 
@@ -1414,6 +1353,7 @@ function renderRatiosView(state) {
       <td>${escHtml(lang === 'ar' ? r.ar : r.en)}</td>
       <td class="formula">${escHtml(lang === 'ar' ? r.formulaAr : r.formulaEn)}</td>
       <td class="num">${fmtRatio(r.actual, r.fmt)}</td>
+      <td class="num">${fmtRatio(r.previous, r.fmt)}</td>
       <td class="num"><input type="number" step="any" value="${r.benchmark}" data-bench="${r.key}" class="bench-input"></td>
       <td class="center">${badge(r.status)}</td>
       <td>${escHtml(lang === 'ar' ? (r.issueAr ?? '') : (r.issueEn ?? ''))}</td>
@@ -1430,7 +1370,7 @@ function renderRatiosView(state) {
       <table class="stmt-table ratio-table">
         <thead><tr>
           <th>${t('ratios.name')}</th><th>${t('ratios.formula')}</th>
-          <th class="num">${t('ratios.actual')}</th><th class="num">${t('ratios.benchmark')}</th>
+          <th class="num">${t('ratios.actual')}</th><th class="num">${t('stmt.previous')}</th><th class="num">${t('ratios.benchmark')}</th>
           <th class="center">${t('ratios.status')}</th>
           <th>${t('ratios.issue')}</th><th>${t('ratios.solution')}</th>
         </tr></thead>
@@ -1610,7 +1550,7 @@ function renderEquityChange(s) {
   rows.push(line(t('stmt.eq_reserves'), e.reserves.current ?? e.reserves.cur, e.reserves.previous ?? e.reserves.prev));
   rows.push(line(t('stmt.eq_retained'), e.retained.current ?? e.retained.cur, e.retained.previous ?? e.retained.prev));
   rows.push(line(t('stmt.eq_prior'), e.priorAdjustments.current ?? e.priorAdjustments.cur, e.priorAdjustments.previous ?? e.priorAdjustments.prev));
-  rows.push(line(t('stmt.eq_net_profit'), e.netProfit.current, 0));
+  rows.push(line(t('stmt.eq_net_profit'), e.netProfit.current, e.netProfit.prev ?? 0));
   rows.push(line(e.total.ar !== undefined && lang === 'ar' ? e.total.ar : e.total.en, e.total.current, e.total.previous, 'grand-row'));
   return `<div class="card">${stmtTable(rows.join(''))}</div>`;
 }
