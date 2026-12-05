@@ -1,0 +1,22 @@
+# Learner profile is personal context, never published
+/devpost/learner-profile.md
+
+# Local workbooks: real user data never enters the repo.
+# Only the bundled 100%-synthetic samples are tracked.
+*.xlsx
+!sample/*.xlsx
+
+# Dependencies & local tooling
+node_modules/
+tools/output/
+*.log
+
+# Environment & secrets
+.env
+.env.*
+
+# Editor / agent scratch
+.claude/
+.impeccable/
+.DS_Store
+Thumbs.db
