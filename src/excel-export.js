@@ -206,7 +206,7 @@ function buildWorkbook(state, ExcelJS) {
   // ================= 2. الميزان الحالي (Trial Balance) =================
   const wsTB = wb.addWorksheet(N.tb);
   wsTB.views = [{ rightToLeft: isAr, showGridLines: true }];
-  addHeader(wsTB, isAr ? 'ميزان المراجعة — الفترة الحالية' : 'Trial Balance — Current Period', 'F', `${N.settings}!B${COMPANY_ROW}`);
+  addHeader(wsTB, isAr ? 'ميزان المراجعة — الفترة الحالية' : 'Trial Balance — Current Period', 'F', `'${N.settings}'!B${COMPANY_ROW}`);
   wsTB.getRow(4).values = isAr
     ? ['رقم الحساب', 'اسم الحساب', 'الرصيد السابق', 'مدين', 'دائن', 'الرصيد الحالي']
     : ['Code', 'Account', 'Prev', 'Debit', 'Credit', 'Balance'];
@@ -245,7 +245,7 @@ function buildWorkbook(state, ExcelJS) {
   if (prevTb) {
     const wsPB = wb.addWorksheet(N.prevTb);
     wsPB.views = [{ rightToLeft: isAr, showGridLines: true }];
-    addHeader(wsPB, isAr ? 'ميزان المراجعة — الفترة السابقة' : 'Trial Balance — Previous Period', 'F', `${N.settings}!B${COMPANY_ROW}`);
+    addHeader(wsPB, isAr ? 'ميزان المراجعة — الفترة السابقة' : 'Trial Balance — Previous Period', 'F', `'${N.settings}'!B${COMPANY_ROW}`);
     wsPB.getRow(4).values = isAr
       ? ['رقم الحساب', 'اسم الحساب', 'الرصيد السابق', 'مدين', 'دائن', 'الرصيد الحالي']
       : ['Code', 'Account', 'Prev', 'Debit', 'Credit', 'Balance'];
@@ -320,7 +320,7 @@ function buildWorkbook(state, ExcelJS) {
 
   // ================= 4. المركز المالي (Position — 5 Columns) =================
   const wsBS = wb.addWorksheet(N.bs);
-  addHeader(wsBS, isAr ? 'قائمة المركز المالي المقارنة' : 'Statement of Financial Position', 'E', `${N.settings}!B${COMPANY_ROW}`);
+  addHeader(wsBS, isAr ? 'قائمة المركز المالي المقارنة' : 'Statement of Financial Position', 'E', `'${N.settings}'!B${COMPANY_ROW}`);
   wsBS.getRow(4).values = isAr
     ? ['البند', 'الحالي', 'السابق', 'التغير', 'الإيضاح']
     : ['Line', 'Current', 'Previous', 'Variance', 'Note'];
@@ -418,7 +418,7 @@ function buildWorkbook(state, ExcelJS) {
 
   // ================= 5. قائمة الدخل (Multi-Step Income Statement — 5 Columns) =================
   const wsIS = wb.addWorksheet(N.is);
-  addHeader(wsIS, isAr ? 'قائمة الدخل المقارنة (متعددة الخطوات)' : 'Income Statement (Multi-Step)', 'E', `${N.settings}!B${COMPANY_ROW}`);
+  addHeader(wsIS, isAr ? 'قائمة الدخل المقارنة (متعددة الخطوات)' : 'Income Statement (Multi-Step)', 'E', `'${N.settings}'!B${COMPANY_ROW}`);
   wsIS.getRow(4).values = isAr
     ? ['البند', 'الحالي', 'السابق', 'التغير', 'الإيضاح']
     : ['Line', 'Current', 'Previous', 'Variance', 'Note'];
@@ -497,21 +497,21 @@ function buildWorkbook(state, ExcelJS) {
   setupPrint(wsIS);
 
   if (bsCell.net_profit) {
-    wsBS.getCell(bsCell.net_profit.cur).value = withResult({ formula: `${N.is}!${isCell.net_profit.cur}` }, INC.netProfit);
-    wsBS.getCell(bsCell.net_profit.prev).value = withResult({ formula: `${N.is}!${isCell.net_profit.prev}` }, INC.prevNetProfit);
+    wsBS.getCell(bsCell.net_profit.cur).value = withResult({ formula: `'${N.is}'!${isCell.net_profit.cur}` }, INC.netProfit);
+    wsBS.getCell(bsCell.net_profit.prev).value = withResult({ formula: `'${N.is}'!${isCell.net_profit.prev}` }, INC.prevNetProfit);
   }
 
   // ================= 6. التغيرات في حقوق الملكية =================
   {
     const wsEq = wb.addWorksheet(N.eq);
     wsEq.views = [{ rightToLeft: isAr, showGridLines: false }];
-    addHeader(wsEq, isAr ? 'قائمة التغيرات في حقوق الملكية' : 'Statement of Changes in Equity', 'D', `${N.settings}!B${COMPANY_ROW}`);
+    addHeader(wsEq, isAr ? 'قائمة التغيرات في حقوق الملكية' : 'Statement of Changes in Equity', 'D', `'${N.settings}'!B${COMPANY_ROW}`);
     wsEq.getRow(4).values = isAr
       ? ['البند', 'السابق', 'الحركة وصافي الربح', 'الحالي']
       : ['Line', 'Previous', 'Movement & Net Profit', 'Current'];
     styleHeaderRow(wsEq, 4, 4);
     wsEq.getColumn(1).width = 44; wsEq.getColumn(2).width = 22; wsEq.getColumn(3).width = 24; wsEq.getColumn(4).width = 22;
-    const BSNAME = N.bs;
+    const BSNAME = `'${N.bs}'`;
     const rows = [
       [isAr ? 'رأس المال' : 'Capital', 'capital'],
       [isAr ? 'الاحتياطيات' : 'Reserves', 'reserves'],
@@ -531,9 +531,9 @@ function buildWorkbook(state, ExcelJS) {
       er++;
     }
     wsEq.getCell(er, 1).value = isAr ? 'صافي ربح / (خسارة) الفترة' : 'Result for the period';
-    wsEq.getCell(er, 2).value = withResult({ formula: `${N.is}!${isCell.net_profit.prev}` }, INC.prevNetProfit);
+    wsEq.getCell(er, 2).value = withResult({ formula: `'${N.is}'!${isCell.net_profit.prev}` }, INC.prevNetProfit);
     wsEq.getCell(er, 3).value = withResult({ formula: `D${er}-B${er}` }, INC.netProfit - INC.prevNetProfit);
-    wsEq.getCell(er, 4).value = withResult({ formula: `${N.is}!${isCell.net_profit.cur}` }, INC.netProfit);
+    wsEq.getCell(er, 4).value = withResult({ formula: `'${N.is}'!${isCell.net_profit.cur}` }, INC.netProfit);
     for (let c = 2; c <= 4; c++) wsEq.getCell(er, c).numFmt = moneyFmt;
     wsEq.getCell(er, 1).alignment = alignText();
     er++;
@@ -553,12 +553,12 @@ function buildWorkbook(state, ExcelJS) {
   {
     const wsCF = wb.addWorksheet(N.cf);
     wsCF.views = [{ rightToLeft: isAr, showGridLines: false }];
-    addHeader(wsCF, isAr ? 'قائمة التدفقات النقدية (الطريقة غير المباشرة)' : 'Cash Flows (IAS 7 Indirect)', 'C', `${N.settings}!B${COMPANY_ROW}`);
+    addHeader(wsCF, isAr ? 'قائمة التدفقات النقدية (الطريقة غير المباشرة)' : 'Cash Flows (IAS 7 Indirect)', 'C', `'${N.settings}'!B${COMPANY_ROW}`);
     wsCF.getRow(4).values = isAr ? ['البيان', 'المبلغ (ريال)', 'ملاحظات المراجعة'] : ['Line', 'Amount', 'Notes'];
     styleHeaderRow(wsCF, 4, 3);
     wsCF.getColumn(1).width = 50; wsCF.getColumn(2).width = 24; wsCF.getColumn(3).width = 36;
-    const BSNAME = N.bs;
-    const ISNAME = N.is;
+    const BSNAME = `'${N.bs}'`;
+    const ISNAME = `'${N.is}'`;
     let cr = 5;
     const cfRow = (label, formula, result, note = '', isSub = false, isGrand = false) => {
       wsCF.getCell(cr, 1).value = label;
@@ -637,7 +637,7 @@ function buildWorkbook(state, ExcelJS) {
   {
     const wsR = wb.addWorksheet(N.ratios);
     wsR.views = [{ rightToLeft: isAr, showGridLines: false }];
-    addHeader(wsR, isAr ? 'تحليل النسب والمؤشرات المالية والرافعة البنكية' : 'Financial Ratio & Bank Leverage Analysis', 'G', `${N.settings}!B${COMPANY_ROW}`);
+    addHeader(wsR, isAr ? 'تحليل النسب والمؤشرات المالية والرافعة البنكية' : 'Financial Ratio & Bank Leverage Analysis', 'G', `'${N.settings}'!B${COMPANY_ROW}`);
     wsR.getRow(4).values = isAr
       ? ['المؤشر المالي', 'المعادلة المحاسبية', 'الحالي', 'السابق', 'معيار البنك', 'التقييم', 'التفسير والتوصية']
       : ['Ratio', 'Formula', 'Current', 'Previous', 'Benchmark', 'Status', 'Interpretation & Action'];
@@ -646,8 +646,8 @@ function buildWorkbook(state, ExcelJS) {
     wsR.getColumn(3).width = 14; wsR.getColumn(4).width = 14; wsR.getColumn(5).width = 14;
     wsR.getColumn(6).width = 12; wsR.getColumn(7).width = 44;
 
-    const BSNAME = N.bs;
-    const ISNAME = N.is;
+    const BSNAME = `'${N.bs}'`;
+    const ISNAME = `'${N.is}'`;
     const sRef = key => `${BSNAME}!${bsCell[key].cur}`;
     const sPrev = key => `${BSNAME}!${bsCell[key].prev}`;
     const iRef = key => `${ISNAME}!${isCell[key].cur}`;
@@ -695,12 +695,12 @@ function buildWorkbook(state, ExcelJS) {
       const f = F[row.key];
       wsR.getCell(rr, 3).value = f && f[0] ? withResult({ formula: f[0] }, row.actual) : (Number.isFinite(row.actual) ? row.actual : '—');
       wsR.getCell(rr, 4).value = f && f[1] ? withResult({ formula: f[1] }, row.previous) : (Number.isFinite(row.previous) ? row.previous : '—');
-      wsR.getCell(rr, 5).value = withResult({ formula: `${N.settings}!B${benchRow[row.key]}` }, row.benchmark);
+      wsR.getCell(rr, 5).value = withResult({ formula: `'${N.settings}'!B${benchRow[row.key]}` }, row.benchmark);
       if (f && f[0]) {
         const dRef = `E${rr}`;
         const statusFx = DIRS[row.key] === 'up'
-          ? `IF(${N.settings}!B${tbBalRowActual}="FALSE","${ST.na}",IF(NOT(ISNUMBER(C${rr})),"${ST.na}",IF(C${rr}>=${dRef},"${ST.ok}",IF(C${rr}>=${dRef}*0.8,"${ST.watch}","${ST.issue}"))))`
-          : `IF(${N.settings}!B${tbBalRowActual}="FALSE","${ST.na}",IF(NOT(ISNUMBER(C${rr})),"${ST.na}",IF(C${rr}<=${dRef},"${ST.ok}",IF(C${rr}<=${dRef}*1.2,"${ST.watch}","${ST.issue}"))))`;
+          ? `IF('${N.settings}'!B${tbBalRowActual}="FALSE","${ST.na}",IF(NOT(ISNUMBER(C${rr})),"${ST.na}",IF(C${rr}>=${dRef},"${ST.ok}",IF(C${rr}>=${dRef}*0.8,"${ST.watch}","${ST.issue}"))))`
+          : `IF('${N.settings}'!B${tbBalRowActual}="FALSE","${ST.na}",IF(NOT(ISNUMBER(C${rr})),"${ST.na}",IF(C${rr}<=${dRef},"${ST.ok}",IF(C${rr}<=${dRef}*1.2,"${ST.watch}","${ST.issue}"))))`;
         wsR.getCell(rr, 6).value = { formula: statusFx, result: ST[row.status] ?? ST.na };
       } else {
         wsR.getCell(rr, 6).value = ST[row.status] ?? ST.na;
@@ -728,12 +728,12 @@ function buildWorkbook(state, ExcelJS) {
   {
     const wsPC = wb.addWorksheet(N.pc);
     wsPC.views = [{ rightToLeft: isAr, showGridLines: false }];
-    addHeader(wsPC, isAr ? 'مقارنة بنود المركز المالي الرئيسية' : 'Key Position Lines Comparison', 'E', `${N.settings}!B${COMPANY_ROW}`);
+    addHeader(wsPC, isAr ? 'مقارنة بنود المركز المالي الرئيسية' : 'Key Position Lines Comparison', 'E', `'${N.settings}'!B${COMPANY_ROW}`);
     wsPC.getRow(4).values = isAr ? ['البند', 'الحالي', 'السابق', 'قيمة التغير', 'نسبة التغير'] : ['Line', 'Current', 'Previous', 'Variance', '%'];
     styleHeaderRow(wsPC, 4, 5);
     wsPC.getColumn(1).width = 42; wsPC.getColumn(2).width = 20; wsPC.getColumn(3).width = 20;
     wsPC.getColumn(4).width = 20; wsPC.getColumn(5).width = 14;
-    const BSNAME = N.bs;
+    const BSNAME = `'${N.bs}'`;
     let pcr = 5;
     for (const line of P.lines.filter(l => l.section !== 'equity')) {
       const cell = bsCell[line.key];
@@ -758,12 +758,12 @@ function buildWorkbook(state, ExcelJS) {
   {
     const wsIC = wb.addWorksheet(N.ic);
     wsIC.views = [{ rightToLeft: isAr, showGridLines: false }];
-    addHeader(wsIC, isAr ? 'مقارنة الإيرادات والتكاليف والمصاريف الخمسة' : 'Revenue, Costs & Expenses Comparison', 'E', `${N.settings}!B${COMPANY_ROW}`);
+    addHeader(wsIC, isAr ? 'مقارنة الإيرادات والتكاليف والمصاريف الخمسة' : 'Revenue, Costs & Expenses Comparison', 'E', `'${N.settings}'!B${COMPANY_ROW}`);
     wsIC.getRow(4).values = isAr ? ['البند', 'الحالي', 'السابق', 'قيمة التغير', 'نسبة التغير'] : ['Line', 'Current', 'Previous', 'Variance', '%'];
     styleHeaderRow(wsIC, 4, 5);
     wsIC.getColumn(1).width = 42; wsIC.getColumn(2).width = 20; wsIC.getColumn(3).width = 20;
     wsIC.getColumn(4).width = 20; wsIC.getColumn(5).width = 14;
-    const ISNAME = N.is;
+    const ISNAME = `'${N.is}'`;
     let icr = 5;
     const icRow = (label, curF, curV, prevF, prevV, bold = false) => {
       wsIC.getCell(icr, 1).value = label;
@@ -799,7 +799,7 @@ function buildWorkbook(state, ExcelJS) {
   {
     const wsN = wb.addWorksheet(N.notes);
     wsN.views = [{ rightToLeft: isAr, showGridLines: false }];
-    addHeader(wsN, isAr ? 'الإيضاحات المتممة للقوائم المالية' : 'Notes to the Financial Statements', 'D', `${N.settings}!B${COMPANY_ROW}`);
+    addHeader(wsN, isAr ? 'الإيضاحات المتممة للقوائم المالية' : 'Notes to the Financial Statements', 'D', `'${N.settings}'!B${COMPANY_ROW}`);
     const notes = state.notes
       || ((typeof buildNotes !== 'undefined' ? buildNotes : require('./notes.js').buildNotes)(state.statements, tb, isAr ? 'ar' : 'en'));
     let nr = 5;
@@ -878,12 +878,12 @@ function buildWorkbook(state, ExcelJS) {
   wsD.views = [{ rightToLeft: isAr, showGridLines: false, zoomScale: 95 }];
   wsD.getColumn(1).width = 4;
   for (let c = 2; c <= 13; c++) wsD.getColumn(c).width = 14;
-  const BSNAME = N.bs;
-  const ISNAME = N.is;
+  const BSNAME = `'${N.bs}'`;
+  const ISNAME = `'${N.is}'`;
 
   wsD.mergeCells('B2:M4');
   const banner = wsD.getCell('B2');
-  banner.value = { formula: `IF(${N.settings}!B${COMPANY_ROW}="","${isAr ? 'التقرير المالي التنفيذي المعتمد' : 'MIZAN Financial Report'}",${N.settings}!B${COMPANY_ROW})` };
+  banner.value = { formula: `IF('${N.settings}'!B${COMPANY_ROW}="","${isAr ? 'التقرير المالي التنفيذي المعتمد' : 'MIZAN Financial Report'}",'${N.settings}'!B${COMPANY_ROW})` };
   banner.font = { bold: true, size: 19, color: { argb: 'FFFFFFFF' } };
   banner.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: C_CHARCOAL } };
   banner.alignment = { horizontal: 'center', vertical: 'middle' };
@@ -897,7 +897,7 @@ function buildWorkbook(state, ExcelJS) {
 
   wsD.mergeCells('B6:M6');
   const pill = wsD.getCell('B6');
-  pill.value = { formula: `IF(${N.settings}!B${tbBalRowActual}="TRUE","${isAr ? '✓ ميزان المراجعة متوازن' : '✓ Trial balance balanced'}","${isAr ? '✗ غير متوازن' : '✗ Unbalanced'}")` };
+  pill.value = { formula: `IF('${N.settings}'!B${tbBalRowActual}="TRUE","${isAr ? '✓ ميزان المراجعة متوازن' : '✓ Trial balance balanced'}","${isAr ? '✗ غير متوازن' : '✗ Unbalanced'}")` };
   pill.font = { bold: true, size: 10.5, color: { argb: tbBalanced ? 'FF166534' : 'FF991B1B' } };
   pill.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: tbBalanced ? 'FFDCFCE7' : 'FFFEE2E2' } };
   pill.alignment = { horizontal: 'center', vertical: 'middle' };
@@ -1198,7 +1198,13 @@ async function injectChartsIntoBuffer(rawBuffer, wb, meta) {
       zip.file(relsPath, rXml);
     }
     if (!sXml.includes(`r:id="${rId}"`)) {
-      sXml = sXml.replace('</worksheet>', `<drawing r:id="${rId}"/></worksheet>`);
+      const drawingTag = `<drawing r:id="${rId}"/>`;
+      // OOXML schema: <drawing> must precede <extLst> inside <worksheet>
+      if (sXml.includes('<extLst>')) {
+        sXml = sXml.replace('<extLst>', `${drawingTag}<extLst>`);
+      } else {
+        sXml = sXml.replace('</worksheet>', `${drawingTag}</worksheet>`);
+      }
       zip.file(sheetPath, sXml);
     }
   };
