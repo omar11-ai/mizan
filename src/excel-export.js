@@ -217,7 +217,7 @@ function buildWorkbook(state, ExcelJS) {
   const rowIndexOf = new Map();
   let r = 5;
   for (const row of tb.rows) {
-    rowIndexOf.set(row, r);
+    rowIndexOf.set(row.code, r);
     wsTB.getCell(r, 1).value = row.code;
     wsTB.getCell(r, 2).value = row.name.trim();
     wsTB.getCell(r, 3).value = row.prev;
@@ -229,8 +229,8 @@ function buildWorkbook(state, ExcelJS) {
     wsTB.getCell(r, 2).alignment = alignText();
     r++;
   }
-  const leafDRefs = tb.leaves.map(l => `D${rowIndexOf.get(l)}`);
-  const leafERefs = tb.leaves.map(l => `E${rowIndexOf.get(l)}`);
+  const leafDRefs = tb.leaves.map(l => `D${rowIndexOf.get(l.code)}`);
+  const leafERefs = tb.leaves.map(l => `E${rowIndexOf.get(l.code)}`);
   const totalsRow = r;
   wsTB.getCell(totalsRow, 2).value = isAr ? 'المجموع' : 'Total';
   wsTB.getCell(totalsRow, 4).value = ref(leafDRefs);
@@ -280,7 +280,7 @@ function buildWorkbook(state, ExcelJS) {
   // Compact contiguous range formula builder (keeps every formula < 1,000 chars)
   const leafRangeSum = (leavesList, col, flip = false) => {
     const TB = `'${N.tb}'`;
-    const rowNums = (leavesList || []).map(l => rowIndexOf.get(l)).filter(Boolean);
+    const rowNums = (leavesList || []).map(l => rowIndexOf.get(l.code)).filter(Boolean);
     const ranges = groupContiguousRows(rowNums);
     if (!ranges.length) return 0;
     const parts = ranges.map(([s, e]) => s === e ? `${TB}!${col}${s}` : `SUM(${TB}!${col}${s}:${col}${e})`);
@@ -295,7 +295,7 @@ function buildWorkbook(state, ExcelJS) {
     const leavesAll = ['banks', 'overdraft'].includes(line.key)
       ? cashLeaves
       : (col === 'F' ? (line.curLeaves || line.leaves) : (line.prevLeaves || line.leaves));
-    const rowNums = (leavesAll || []).map(l => rowIndexOf.get(l)).filter(Boolean);
+    const rowNums = (leavesAll || []).map(l => rowIndexOf.get(l.code)).filter(Boolean);
     const ranges = groupContiguousRows(rowNums);
     if (!ranges.length) return '0';
     return ranges.map(([s, e]) => {
