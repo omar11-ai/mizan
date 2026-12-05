@@ -1267,8 +1267,8 @@ function auditWorkbook(wbResult) {
             if (!parensBalanced(fx)) problems.push(`${ws.name}!${addr}: unbalanced parentheses`);
           }
           if (fx.length > 8192) return;
-          const local = fx.replace(/'[^']+'!\$?[A-Z]{1,3}\$?\d+/g, 'X')
-                         .replace(/[A-Za-z_\u0600-\u06FF][A-Za-z0-9_\u0600-\u06FF ]*!\$?[A-Z]{1,3}\$?\d+/g, 'X')
+          const local = fx.replace(/'[^']+'!\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?/g, 'X')
+                         .replace(/[A-Za-z_\u0600-\u06FF][A-Za-z0-9_\u0600-\u06FF ]*!\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?/g, 'X')
                          .replace(/\$([A-Z]{1,3})\$?(\d+)/g, '$1$2');
           const selfRe = new RegExp('(?<![A-Z0-9$])' + addr + '(?![0-9])', 'i');
           if (selfRe.test(local)) problems.push(`${ws.name}!${addr}: self reference`);
