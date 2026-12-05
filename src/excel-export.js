@@ -27,7 +27,7 @@ function ref(refs, { flip = false } = {}) {
 
 function withResult(formulaValue, result) {
   if (formulaValue && typeof formulaValue === 'object' && formulaValue.formula !== undefined) {
-    if (Number.isFinite(result)) return { formula: formulaValue.formula, result };
+    if (Number.isFinite(result) || result === '—') return { formula: formulaValue.formula, result };
     return formulaValue;
   }
   return formulaValue;
@@ -98,6 +98,17 @@ function buildWorkbook(state, ExcelJS) {
   };
 
   const periodStr = state.period || (isAr ? 'الفترة المالية المعتمدة' : 'Approved Financial Period');
+  // Actual period dates parsed from state.period when comparing two periods ("A ⇄ B")
+  const periodDates = (() => {
+    if (!state.comparisonMode || !state.period || !state.period.includes('⇄')) return null;
+    const [a, b] = state.period.split('⇄').map(s => s.trim());
+    const dm = s => { const m = String(s).match(/(\d{1,2}-\d{1,2}-\d{4})/); return m ? m[1] : s; };
+    return isAr
+      ? { cur: `الحالي (${dm(a)})`, prev: `السابق (${dm(b)})` }
+      : { cur: `Current (${dm(a)})`, prev: `Previous (${dm(b)})` };
+  })();
+  const colCur = periodDates ? periodDates.cur : (isAr ? 'الحالي' : 'Current');
+  const colPrev = periodDates ? periodDates.prev : (isAr ? 'السابق' : 'Previous');
   const alignRight = () => ({ horizontal: isAr ? 'right' : 'left', indent: 1, vertical: 'middle', wrapText: true });
   const alignCenter = () => ({ horizontal: 'center', vertical: 'middle', wrapText: true });
   const alignNum = () => ({ horizontal: 'left', vertical: 'middle' });
@@ -356,8 +367,8 @@ function buildWorkbook(state, ExcelJS) {
   addV8Header(wsBS, isAr ? 'قائمة المركز المالي المقارنة' : 'Statement of Financial Position',
     `${isAr ? 'مقارنة المركز المالي' : 'Financial Position'} — ${periodStr}`, 'G');
   wsBS.getRow(4).values = isAr
-    ? [null, 'الإيضاح', 'البيان', 'الحالي', 'السابق', 'قيمة التغير', 'نسبة التغير']
-    : [null, 'Note', 'Line Item', 'Current', 'Previous', 'Variance', '%'];
+    ? [null, 'الإيضاح', 'البيان', colCur, colPrev, 'قيمة التغير', 'نسبة التغير']
+    : [null, 'Note', 'Line Item', colCur, colPrev, 'Variance', '%'];
   styleTableHeader(wsBS, 4, 2, 7);
   wsBS.getColumn(2).width = 12; wsBS.getColumn(3).width = 46;
   wsBS.getColumn(4).width = 24; wsBS.getColumn(5).width = 24;
@@ -367,7 +378,6 @@ function buildWorkbook(state, ExcelJS) {
   const bsCell = {};
   const pctFormula = (curRef, prevRef) => `IF(${prevRef}<=0,"—",(${curRef}-${prevRef})/ABS(${prevRef}))`;
   const pctVal = (cur, prev) => (prev && prev > 0) ? (cur - prev) / Math.abs(prev) : '—';
-
   const emitBsLine = (line, rowIdxInSec) => {
     const curV = line.cur || 0;
     const prevV = line.prev || 0;
@@ -415,11 +425,17 @@ function buildWorkbook(state, ExcelJS) {
     ['nonCurrentLiabilities', isAr ? 'رابعاً: الالتزامات غير المتداولة' : 'Non-Current Liabilities', 'total_ncl'],
     ['equity', isAr ? 'خامساً: حقوق الملكية' : 'Equity', 'total_eq'],
   ];
+  // Exact v8 equity line order: capital → reserves → retained → prior_adj (omit zero-only) → net_profit
+  const EQUITY_ORDER = ['capital', 'reserves', 'retained', 'prior_adj'];
   for (const [sec, title, totalKey] of SECTIONS) {
     styleSectionBanner(wsBS, br, title, 2, 7); br++;
     const keys = [];
     let idxInSec = 0;
-    for (const line of P.lines.filter(l => l.section === sec && l.key !== 'net_profit')) {
+    const secLines = sec === 'equity'
+      ? EQUITY_ORDER.map(k => P.lines.find(l => l.key === k)).filter(Boolean)
+      : P.lines.filter(l => l.section === sec && l.key !== 'net_profit');
+    for (const line of secLines) {
+      if (line.key === 'prior_adj' && (line.cur || 0) === 0 && (line.prev || 0) === 0) continue;
       if (line.key.startsWith('other_') && Math.abs(line.cur || 0) < 0.005 && Math.abs(line.prev || 0) < 0.005) continue;
       emitBsLine(line, idxInSec++);
       keys.push(line.key);
@@ -468,8 +484,8 @@ function buildWorkbook(state, ExcelJS) {
   addV8Header(wsIS, isAr ? 'قائمة الدخل المقارنة' : 'Income Statement (Multi-Step)',
     `${isAr ? 'مقارنة الإيرادات والمصروفات والأرباح' : 'Revenue, Expenses & Profit'} — ${periodStr}`, 'G');
   wsIS.getRow(4).values = isAr
-    ? [null, 'الإيضاح', 'البيان', 'الحالي', 'السابق', 'قيمة التغير', 'نسبة التغير']
-    : [null, 'Note', 'Line Item', 'Current', 'Previous', 'Variance', '%'];
+    ? [null, 'الإيضاح', 'البيان', colCur, colPrev, 'قيمة التغير', 'نسبة التغير']
+    : [null, 'Note', 'Line Item', colCur, colPrev, 'Variance', '%'];
   styleTableHeader(wsIS, 4, 2, 7);
   wsIS.getColumn(2).width = 12; wsIS.getColumn(3).width = 46;
   wsIS.getColumn(4).width = 24; wsIS.getColumn(5).width = 24;
@@ -815,8 +831,8 @@ function buildWorkbook(state, ExcelJS) {
     addV8Header(wsPC, isAr ? 'مقارنة بنود المركز المالي الرئيسية' : 'Key Position Lines Comparison',
       `${isAr ? 'تحليل الفروقات ونسب التغير في الأصول والالتزامات' : 'Variance analysis of key position lines'} — ${periodStr}`, 'G');
     wsPC.getRow(4).values = isAr
-      ? [null, 'البند', 'الحالي', 'السابق', 'قيمة التغير', 'نسبة التغير', 'التحليل المالي للفروقات']
-      : [null, 'Line Item', 'Current', 'Previous', 'Variance', '%', 'Variance Analysis'];
+      ? [null, 'البند', colCur, colPrev, 'قيمة التغير', 'نسبة التغير', 'التحليل المالي للفروقات']
+      : [null, 'Line Item', colCur, colPrev, 'Variance', '%', 'Variance Analysis'];
     styleTableHeader(wsPC, 4, 2, 7);
     wsPC.getColumn(2).width = 28; wsPC.getColumn(3).width = 22; wsPC.getColumn(4).width = 22;
     wsPC.getColumn(5).width = 22; wsPC.getColumn(6).width = 15; wsPC.getColumn(7).width = 52;
@@ -857,8 +873,8 @@ function buildWorkbook(state, ExcelJS) {
     addV8Header(wsIC, isAr ? 'مقارنة الإيرادات والتكاليف والمصاريف الخمسة' : 'Revenue, Costs & Expenses Comparison',
       `${isAr ? 'تحليل الفروقات في الإيرادات وبنود التكلفة والمصروفات' : 'Variance analysis of revenue & expenses'} — ${periodStr}`, 'G');
     wsIC.getRow(4).values = isAr
-      ? [null, 'البند', 'الحالي', 'السابق', 'قيمة التغير', 'نسبة التغير', 'التحليل المالي للفروقات']
-      : [null, 'Line Item', 'Current', 'Previous', 'Variance', '%', 'Variance Analysis'];
+      ? [null, 'البند', colCur, colPrev, 'قيمة التغير', 'نسبة التغير', 'التحليل المالي للفروقات']
+      : [null, 'Line Item', colCur, colPrev, 'Variance', '%', 'Variance Analysis'];
     styleTableHeader(wsIC, 4, 2, 7);
     wsIC.getColumn(2).width = 32; wsIC.getColumn(3).width = 22; wsIC.getColumn(4).width = 22;
     wsIC.getColumn(5).width = 22; wsIC.getColumn(6).width = 15; wsIC.getColumn(7).width = 52;
@@ -1056,10 +1072,11 @@ function buildWorkbook(state, ExcelJS) {
   kpis.forEach((kp, i) => {
     const rTop = i < 4 ? 4 : 8;
     const col1 = starts[i % 4];
-    const col2 = String.fromCharCode(col1.charCodeAt(0) + 1);
-    wsExec.mergeCells(`${col1}${rTop}:${col2}${rTop}`);
-    wsExec.mergeCells(`${col1}${rTop + 1}:${col2}${rTop + 1}`);
-    wsExec.mergeCells(`${col1}${rTop + 2}:${col2}${rTop + 2}`);
+    const colIdx = col1.charCodeAt(0);
+    const colEnd = String.fromCharCode(colIdx + 2);
+    wsExec.mergeCells(`${col1}${rTop}:${colEnd}${rTop}`);
+    wsExec.mergeCells(`${col1}${rTop + 1}:${colEnd}${rTop + 1}`);
+    wsExec.mergeCells(`${col1}${rTop + 2}:${colEnd}${rTop + 2}`);
 
     const cTitle = wsExec.getCell(`${col1}${rTop}`);
     cTitle.value = kp.label;
@@ -1077,7 +1094,8 @@ function buildWorkbook(state, ExcelJS) {
     cSub.font = { name: 'Calibri', bold: true, size: 9.5, color: { argb: 'FF166534' } };
     cSub.alignment = alignCenter();
 
-    for (const cc of [col1, col2]) {
+    for (let ci = colIdx; ci <= colIdx + 2; ci++) {
+      const cc = String.fromCharCode(ci);
       wsExec.getCell(`${cc}${rTop}`).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
       wsExec.getCell(`${cc}${rTop}`).border = { top: { style: 'thin', color: { argb: C_BORDER } }, left: { style: 'thin', color: { argb: C_BORDER } }, right: { style: 'thin', color: { argb: C_BORDER } } };
       wsExec.getCell(`${cc}${rTop + 1}`).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
@@ -1104,10 +1122,12 @@ function buildWorkbook(state, ExcelJS) {
     `1. الأداء والربحية: بلغت الإيرادات الإجمالية ${fmtShortM(INC.revenue)} ريال (مقابل ${fmtShortM(INC.revenuePrev)} ريال في الفترة السابقة)، وحققت الشركة مجمل ربح ${fmtShortM(INC.grossProfit)} ريال وصافي ربح ${fmtShortM(INC.netProfit)} ريال.`,
     `2. المركز المالي وفق معيار IAS 1: بلغ إجمالي الأصول ${fmtShortM(P.totalAssets)} ريال (متداولة ${fmtShortM(P.sections.currentAssets.current)} ريال + غير متداولة ${fmtShortM(P.sections.nonCurrentAssets.current)} ريال) مقابل إجمالي التزامات ${fmtShortM(P.totalLiabilities)} ريال وحقوق ملكية ${fmtShortM(P.totalEquity)} ريال.`,
     `3. السيولة والرافعة البنكية: سجلت نسبة التداول ${crVal.toFixed(2)}x مقابل المعيار البنكي 1.50x، مع متابعة مستمرة لهيكل القروض طويلة الأجل والذمم المدينة لضمان كفاءة رأس المال العامل.`,
+    `4. هيكل التمويل: بلغت نسبة الالتزامات إلى الأصول ${P.totalAssets > 0 ? ((P.totalLiabilities / P.totalAssets) * 100).toFixed(1) : '0.0'}% ونسبة حقوق الملكية إلى الأصول ${P.totalAssets > 0 ? ((P.totalEquity / P.totalAssets) * 100).toFixed(1) : '0.0'}%، ما يعكس مدى اعتماد الشركة على التمويل الخارجي مقابل مواردها الذاتية.`,
   ] : [
     `1. Profitability: Total revenue reached ${fmtShortM(INC.revenue)} (vs ${fmtShortM(INC.revenuePrev)} prior), generating gross profit of ${fmtShortM(INC.grossProfit)} and net profit of ${fmtShortM(INC.netProfit)}.`,
     `2. Financial Position (IAS 1): Total assets stand at ${fmtShortM(P.totalAssets)} against total liabilities of ${fmtShortM(P.totalLiabilities)} and total equity of ${fmtShortM(P.totalEquity)}.`,
     `3. Liquidity & Leverage: Current ratio is ${crVal.toFixed(2)}x against the 1.50x bank benchmark.`,
+    `4. Funding Structure: Liabilities represent ${P.totalAssets > 0 ? ((P.totalLiabilities / P.totalAssets) * 100).toFixed(1) : '0.0'}% of total assets versus ${P.totalAssets > 0 ? ((P.totalEquity / P.totalAssets) * 100).toFixed(1) : '0.0'}% funded by equity.`,
   ];
   bullets.forEach((txt, idx) => {
     const rr = 13 + idx;
