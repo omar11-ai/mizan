@@ -1,26 +1,8 @@
-// MIZAN v8 formula-driven Excel export (ExcelJS). One workbook, 12 RTL
-// sheets in v8 order:
-//   1  الملخص التنفيذي            Executive Summary
-//   2  المركز المالي              Financial Position
-//   3  قائمة الدخل                Income Statement
-//   4  التغيرات في حقوق الملكية   Changes in Equity
-//   5  التدفقات النقدية           Cash Flows (simplified indirect)
-//   6  النسب المالية              Financial Ratios
-//   7  مقارنة المركز المالي        Position Comparison (when comparing)
-//   8  مقارنة الإيرادات والمصاريف  Revenue & Expenses Comparison (when comparing)
-//   9  الإيضاحات                  Notes (21 notes + FA schedule)
-//   10 الميزان الحالي             Current Trial Balance
-//   11 الميزان السابق             Previous Trial Balance (when comparing)
-//   12 المعايير والإعدادات        Benchmarks & Settings
-//
-// Every derived figure is a live formula referencing the Trial Balance /
-// Settings cells, with pre-cached values ({formula, result}) so previews
-// show numbers without recalculation.
-//
-// v8 palette: Cobalt Blue #1E3A8A, Terracotta Coral #D95D39,
-// Charcoal #1E293B. Gridlines hidden on presentation sheets.
+// MIZAN v8 formula-driven Excel export (ExcelJS + OOXML Chart Injector).
+// Produces a 12-sheet RTL workbook in v8 order with live formulas, pre-cached
+// values ({formula, result}), v8 Cobalt/Coral/Charcoal styling, and real native
+// Excel charts synced to the user's selected chart mode in the MIZAN UI.
 
-// Node fallbacks for classic-script globals (browser loads them as <script>s).
 let __mizanRatioDefs, __mizanYoyReason, __mizanYoySolution;
 if (typeof require !== 'undefined') {
   if (typeof RATIO_DEFS === 'undefined') __mizanRatioDefs = require('./ratios.js').RATIO_DEFS;
@@ -30,7 +12,6 @@ if (typeof require !== 'undefined') {
   }
 }
 
-// ---- formula builder: refs → chunked SUMs ≤ 200 args joined with '+' ----
 function ref(refs, { flip = false } = {}) {
   if (!refs.length) return 0;
   let body;
@@ -43,7 +24,6 @@ function ref(refs, { flip = false } = {}) {
   return { formula: (flip ? '-' : '') + body };
 }
 
-// pre-cache formula results (mobile previews read cached values)
 function withResult(formulaValue, result) {
   if (formulaValue && typeof formulaValue === 'object' && formulaValue.formula !== undefined) {
     if (Number.isFinite(result)) return { formula: formulaValue.formula, result };
@@ -52,7 +32,6 @@ function withResult(formulaValue, result) {
   return formulaValue;
 }
 
-// v8 palette
 const C_COBALT = 'FF1E3A8A';
 const C_CORAL = 'FFD95D39';
 const C_CHARCOAL = 'FF1E293B';
@@ -79,14 +58,12 @@ function buildWorkbook(state, ExcelJS) {
     prevTb: isAr ? 'الميزان السابق' : 'Previous TB',
   };
 
-  // ---------- shared helpers ----------
   const setupPrint = (ws, landscape) => {
     ws.pageSetup = { orientation: landscape ? 'landscape' : 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
-    ws.pageSetup.margins = { left: 0.5, right: 0.5, top: 0.6, bottom: 0.6, header: 0.2, footer: 0.2 };
+    ws.pageSetup.margins = { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.2, footer: 0.2 };
   };
   const titleAlign = () => ({ horizontal: isAr ? 'right' : 'left', indent: 1, vertical: 'middle' });
   const alignText = () => ({ horizontal: isAr ? 'right' : 'left', indent: 1, vertical: 'middle', wrapText: true });
-  const alignMoney = () => ({ horizontal: 'left', vertical: 'middle' });
   const alignCenter = () => ({ horizontal: 'center', vertical: 'middle' });
 
   const addHeader = (ws, title, lastCol, companyRowRef) => {
@@ -95,7 +72,7 @@ function buildWorkbook(state, ExcelJS) {
     ws.getCell('A1').value = companyRowRef
       ? { formula: companyRowRef }
       : (state.company || (isAr ? 'غير محدد' : 'Not specified'));
-    ws.getCell('A1').font = { bold: true, size: 14, color: { argb: C_CHARCOAL } };
+    ws.getCell('A1').font = { bold: true, size: 15, color: { argb: C_CHARCOAL } };
     ws.getCell('A1').alignment = titleAlign();
     ws.mergeCells(`A2:${L}2`);
     ws.getCell('A2').value = title;
@@ -103,37 +80,43 @@ function buildWorkbook(state, ExcelJS) {
     ws.getCell('A2').alignment = titleAlign();
     ws.mergeCells(`A3:${L}3`);
     ws.getCell('A3').value = state.period || '';
-    ws.getCell('A3').font = { size: 10, color: { argb: 'FF6B7688' } };
+    ws.getCell('A3').font = { size: 10, color: { argb: 'FF64748B' } };
     ws.getCell('A3').alignment = titleAlign();
   };
+
   const styleHeaderRow = (ws, row, colCount) => {
     const r = ws.getRow(row);
     r.font = { bold: true, color: { argb: 'FFFFFFFF' } };
     for (let c = 1; c <= colCount; c++) {
       r.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: C_COBALT } };
-      r.getCell(c).alignment = c === 1 ? alignText() : alignCenter();
+      r.getCell(c).alignment = c <= 2 ? alignText() : alignCenter();
     }
-    r.height = 26;
+    r.height = 27;
   };
+
   const sectionTitleRow = (ws, row, label, colCount) => {
     ws.getCell(row, 1).value = label;
     for (let c = 1; c <= colCount; c++) {
-      ws.getCell(row, c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8EDF7' } };
+      ws.getCell(row, c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE2E8F0' } };
     }
     ws.getCell(row, 1).font = { bold: true, size: 11, color: { argb: C_COBALT } };
     ws.getCell(row, 1).alignment = alignText();
-    ws.getRow(row).height = 22;
+    ws.getRow(row).height = 24;
   };
-  const styleTotals = (ws, row, cols) => {
+
+  const styleTotals = (ws, row, cols, isGrand = false) => {
     const r = ws.getRow(row);
     for (let c = 1; c <= cols; c++) {
       r.getCell(c).border = {
-        top: { style: 'thin', color: { argb: C_COBALT } },
+        top: { style: isGrand ? 'medium' : 'thin', color: { argb: C_COBALT } },
         bottom: { style: 'double', color: { argb: C_COBALT } },
       };
+      r.getCell(c).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: isGrand ? 'FFDBEAFE' : 'FFEFF6FF' } };
     }
-    r.font = { bold: true };
+    r.font = { bold: true, color: { argb: 'FF0F172A' } };
+    r.height = 25;
   };
+
   const polishTable = (ws, startRow, endRow, cols) => {
     for (let r = startRow; r <= endRow; r++) {
       const row = ws.getRow(r);
@@ -147,6 +130,7 @@ function buildWorkbook(state, ExcelJS) {
       }
     }
   };
+
   const footerNote = (ws, row, cols, text) => {
     const from = ws.getCell(row, 1).address;
     const to = ws.getCell(row, cols).address;
@@ -155,13 +139,13 @@ function buildWorkbook(state, ExcelJS) {
     c.value = text;
     c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
     c.font = { size: 10, italic: true, color: { argb: C_CHARCOAL } };
-    c.alignment = { wrapText: true, vertical: 'top', horizontal: isAr ? 'right' : 'left', indent: 1 };
-    ws.getRow(row).height = 30;
+    c.alignment = { wrapText: true, vertical: 'middle', horizontal: isAr ? 'right' : 'left', indent: 1 };
+    ws.getRow(row).height = 28;
   };
 
-  // ================= Sheet: المعايير والإعدادات (Settings) =================
+  // ================= 1. المعايير والإعدادات (Settings) =================
   const wsSet = wb.addWorksheet(N.settings);
-  wsSet.views = [{ rightToLeft: isAr }];
+  wsSet.views = [{ rightToLeft: isAr, showGridLines: false }];
   const COMPANY_ROW = 5;
   wsSet.getCell(COMPANY_ROW, 1).value = isAr ? 'اسم الشركة' : 'Company name';
   wsSet.getCell(COMPANY_ROW, 2).value = state.company || '';
@@ -173,6 +157,8 @@ function buildWorkbook(state, ExcelJS) {
     wsSet.getCell(sr, 1).value = label;
     wsSet.getCell(sr, 2).value = value;
     wsSet.getCell(sr, 3).value = key;
+    wsSet.getCell(sr, 1).alignment = alignText();
+    wsSet.getCell(sr, 2).alignment = alignCenter();
     return sr++;
   };
   const tbBalanced = tb && tb.checks ? tb.checks.balanced !== false : true;
@@ -197,15 +183,16 @@ function buildWorkbook(state, ExcelJS) {
   wsSet.columns.forEach(col => { col.width = 34; });
   setupPrint(wsSet);
 
-  // ================= Sheet: الميزان الحالي (Trial Balance) =================
+  // ================= 2. الميزان الحالي (Trial Balance) =================
   const wsTB = wb.addWorksheet(N.tb);
+  wsTB.views = [{ rightToLeft: isAr, showGridLines: true }];
   addHeader(wsTB, isAr ? 'ميزان المراجعة — الفترة الحالية' : 'Trial Balance — Current Period', 'F', `${N.settings}!B${COMPANY_ROW}`);
   wsTB.getRow(4).values = isAr
     ? ['رقم الحساب', 'اسم الحساب', 'الرصيد السابق', 'مدين', 'دائن', 'الرصيد الحالي']
     : ['Code', 'Account', 'Prev', 'Debit', 'Credit', 'Balance'];
   styleHeaderRow(wsTB, 4, 6);
-  wsTB.getColumn(1).width = 14; wsTB.getColumn(2).width = 42;
-  for (let c = 3; c <= 6; c++) wsTB.getColumn(c).width = 19;
+  wsTB.getColumn(1).width = 15; wsTB.getColumn(2).width = 46;
+  for (let c = 3; c <= 6; c++) wsTB.getColumn(c).width = 20;
 
   const rowIndexOf = new Map();
   let r = 5;
@@ -216,8 +203,9 @@ function buildWorkbook(state, ExcelJS) {
     wsTB.getCell(r, 3).value = row.prev;
     wsTB.getCell(r, 4).value = row.debit;
     wsTB.getCell(r, 5).value = row.credit;
-    wsTB.getCell(r, 6).value = { formula: `C${r}+D${r}-E${r}` };
+    wsTB.getCell(r, 6).value = { formula: `C${r}+D${r}-E${r}`, result: row.balance };
     for (let c = 3; c <= 6; c++) wsTB.getCell(r, c).numFmt = moneyFmt;
+    wsTB.getCell(r, 1).alignment = alignCenter();
     wsTB.getCell(r, 2).alignment = alignText();
     r++;
   }
@@ -227,24 +215,23 @@ function buildWorkbook(state, ExcelJS) {
   wsTB.getCell(totalsRow, 2).value = isAr ? 'المجموع' : 'Total';
   wsTB.getCell(totalsRow, 4).value = ref(leafDRefs);
   wsTB.getCell(totalsRow, 5).value = ref(leafERefs);
-  wsTB.getCell(totalsRow, 6).value = { formula: `D${totalsRow}-E${totalsRow}` };
+  wsTB.getCell(totalsRow, 6).value = { formula: `D${totalsRow}-E${totalsRow}`, result: tbDiff };
   for (let c = 3; c <= 6; c++) wsTB.getCell(totalsRow, c).numFmt = moneyFmt;
-  wsTB.getRow(totalsRow).font = { bold: true };
-  styleTotals(wsTB, totalsRow, 6);
+  styleTotals(wsTB, totalsRow, 6, true);
   setupPrint(wsTB);
 
-  // ================= Sheet: الميزان السابق (Previous TB) =================
-  // populated when a second Trial Balance is selected for comparison
+  // ================= 3. الميزان السابق (Previous TB) =================
   const prevTb = state.prevTB || null;
   if (prevTb) {
     const wsPB = wb.addWorksheet(N.prevTb);
+    wsPB.views = [{ rightToLeft: isAr, showGridLines: true }];
     addHeader(wsPB, isAr ? 'ميزان المراجعة — الفترة السابقة' : 'Trial Balance — Previous Period', 'F', `${N.settings}!B${COMPANY_ROW}`);
     wsPB.getRow(4).values = isAr
       ? ['رقم الحساب', 'اسم الحساب', 'الرصيد السابق', 'مدين', 'دائن', 'الرصيد الحالي']
       : ['Code', 'Account', 'Prev', 'Debit', 'Credit', 'Balance'];
     styleHeaderRow(wsPB, 4, 6);
-    wsPB.getColumn(1).width = 14; wsPB.getColumn(2).width = 42;
-    for (let c = 3; c <= 6; c++) wsPB.getColumn(c).width = 19;
+    wsPB.getColumn(1).width = 15; wsPB.getColumn(2).width = 46;
+    for (let c = 3; c <= 6; c++) wsPB.getColumn(c).width = 20;
     let pr = 5;
     const prevRowOf = new Map();
     for (const row of prevTb.rows) {
@@ -254,8 +241,9 @@ function buildWorkbook(state, ExcelJS) {
       wsPB.getCell(pr, 3).value = row.prev;
       wsPB.getCell(pr, 4).value = row.debit;
       wsPB.getCell(pr, 5).value = row.credit;
-      wsPB.getCell(pr, 6).value = { formula: `C${pr}+D${pr}-E${pr}` };
+      wsPB.getCell(pr, 6).value = { formula: `C${pr}+D${pr}-E${pr}`, result: row.balance };
       for (let c = 3; c <= 6; c++) wsPB.getCell(pr, c).numFmt = moneyFmt;
+      wsPB.getCell(pr, 1).alignment = alignCenter();
       wsPB.getCell(pr, 2).alignment = alignText();
       pr++;
     }
@@ -264,12 +252,11 @@ function buildWorkbook(state, ExcelJS) {
     wsPB.getCell(pr, 2).value = isAr ? 'المجموع' : 'Total';
     wsPB.getCell(pr, 4).value = ref(pDRefs);
     wsPB.getCell(pr, 5).value = ref(pERefs);
-    wsPB.getCell(pr, 6).value = { formula: `D${pr}-E${pr}` };
-    wsPB.getRow(pr).font = { bold: true };
+    wsPB.getCell(pr, 6).value = { formula: `D${pr}-E${pr}`, result: prevTb.checks?.balanceDiff || 0 };
+    styleTotals(wsPB, pr, 6, true);
     setupPrint(wsPB);
   }
 
-  // ---- TB refs for a line's leaves (current TB sheet, column F/C) ----
   const leafRefs = (line, col) => (line.curLeaves || line.leaves)
     .map(l => rowIndexOf.get(l)).filter(Boolean)
     .map(n => `'${N.tb}'!${col}${n}`);
@@ -277,7 +264,6 @@ function buildWorkbook(state, ExcelJS) {
     .map(l => rowIndexOf.get(l)).filter(Boolean)
     .map(n => `'${N.tb}'!${col}${n}`);
 
-  // sign-split formulas: banks/overdraft/suppliers per-leaf IF, column-aware
   const cashLeaves = tb.leaves.filter(l => l.code.startsWith('1111') || l.code.startsWith('1112'));
   const splitFormula = (line, col) => {
     const TB = `'${N.tb}'`;
@@ -297,16 +283,29 @@ function buildWorkbook(state, ExcelJS) {
     }).join('+') || '0';
   };
 
-  // ================= Sheet: المركز المالي (Position) =================
+  const NOTE_MAP = {
+    banks: '1', receivables: '2', wip: '3', other_debit: '4',
+    fixed_assets: '5', inv_re: '6', inv_funds: '7', related_dr: '8',
+    suppliers: '9', overdraft: '10', other_credit: '11',
+    related_cr: '12', loans_lt: '13', emp_prov: '14', inv_loss: '15',
+    capital: '15', reserves: '15', retained: '15', net_profit: '15',
+    revenue: '16', rent_rev: '16', purchases: '17', op_exp: '18',
+    admin_exp: '19', advertising: '20', financing: '21',
+  };
+
+  // ================= 4. المركز المالي (Position — 5 Columns) =================
   const wsBS = wb.addWorksheet(N.bs);
-  addHeader(wsBS, isAr ? 'قائمة المركز المالي' : 'Statement of Financial Position', 'C', `${N.settings}!B${COMPANY_ROW}`);
-  wsBS.getRow(4).values = [isAr ? 'البند' : 'Line', isAr ? 'الحالي' : 'Current', isAr ? 'السابق' : 'Previous'];
-  styleHeaderRow(wsBS, 4, 3);
-  wsBS.getColumn(1).width = 48; wsBS.getColumn(2).width = 24; wsBS.getColumn(3).width = 24;
+  addHeader(wsBS, isAr ? 'قائمة المركز المالي المقارنة' : 'Statement of Financial Position', 'E', `${N.settings}!B${COMPANY_ROW}`);
+  wsBS.getRow(4).values = isAr
+    ? ['البند', 'الحالي', 'السابق', 'التغير', 'الإيضاح']
+    : ['Line', 'Current', 'Previous', 'Variance', 'Note'];
+  styleHeaderRow(wsBS, 4, 5);
+  wsBS.getColumn(1).width = 48; wsBS.getColumn(2).width = 22; wsBS.getColumn(3).width = 22;
+  wsBS.getColumn(4).width = 20; wsBS.getColumn(5).width = 11;
   wsBS.views = [{ rightToLeft: isAr, showGridLines: false, zoomScale: 100 }];
 
   let br = 5;
-  const bsCell = {}; // key → {cur, prev}
+  const bsCell = {};
   const emitBsLine = line => {
     wsBS.getCell(br, 1).value = isAr ? line.ar : line.en;
     if (['banks', 'overdraft', 'suppliers', 'other_credit', 'receivables', 'other_debit', 'related_dr', 'related_cr'].includes(line.key)) {
@@ -316,93 +315,91 @@ function buildWorkbook(state, ExcelJS) {
       wsBS.getCell(br, 2).value = withResult(ref(leafRefs(line, 'F'), { flip: line.flip }), line.cur);
       wsBS.getCell(br, 3).value = withResult(ref(prevLeafRefs(line, 'C'), { flip: line.flip }), line.prev);
     }
-    wsBS.getCell(br, 2).numFmt = moneyFmt;
-    wsBS.getCell(br, 3).numFmt = moneyFmt;
+    wsBS.getCell(br, 4).value = withResult({ formula: `B${br}-C${br}` }, (line.cur || 0) - (line.prev || 0));
+    wsBS.getCell(br, 5).value = NOTE_MAP[line.key] || '';
+    for (let c = 2; c <= 4; c++) wsBS.getCell(br, c).numFmt = moneyFmt;
     wsBS.getCell(br, 1).alignment = alignText();
+    wsBS.getCell(br, 5).alignment = alignCenter();
     bsCell[line.key] = { cur: `B${br}`, prev: `C${br}` };
     br++;
   };
-  const emitBsSubtotal = (label, keys, key) => {
+
+  const emitBsSubtotal = (label, keys, key, valCur, valPrev, isGrand = false) => {
     wsBS.getCell(br, 1).value = label;
     const curRefs = keys.filter(k => bsCell[k]).map(k => bsCell[k].cur);
     const prevRefs = keys.filter(k => bsCell[k]).map(k => bsCell[k].prev);
-    wsBS.getCell(br, 2).value = curRefs.length ? { formula: `SUM(${curRefs.join(',')})` } : 0;
-    wsBS.getCell(br, 3).value = prevRefs.length ? { formula: `SUM(${prevRefs.join(',')})` } : 0;
-    wsBS.getCell(br, 2).numFmt = moneyFmt; wsBS.getCell(br, 3).numFmt = moneyFmt;
+    wsBS.getCell(br, 2).value = curRefs.length ? withResult({ formula: `SUM(${curRefs.join(',')})` }, valCur) : 0;
+    wsBS.getCell(br, 3).value = prevRefs.length ? withResult({ formula: `SUM(${prevRefs.join(',')})` }, valPrev) : 0;
+    wsBS.getCell(br, 4).value = withResult({ formula: `B${br}-C${br}` }, (valCur || 0) - (valPrev || 0));
+    for (let c = 2; c <= 4; c++) wsBS.getCell(br, c).numFmt = moneyFmt;
     wsBS.getCell(br, 1).alignment = alignText();
-    wsBS.getRow(br).font = { bold: true };
-    wsBS.getCell(br, 1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFDDE3EA' } };
+    styleTotals(wsBS, br, 5, isGrand);
     bsCell[key] = { cur: `B${br}`, prev: `C${br}` };
     br++;
   };
 
   const P = state.statements.position;
   const SECTIONS = [
-    ['currentAssets', isAr ? 'أصول متداولة' : 'Current assets', 'total_ca'],
-    ['nonCurrentAssets', isAr ? 'أصول غير متداولة' : 'Non-current assets', 'total_nca'],
-    ['currentLiabilities', isAr ? 'خصوم متداولة' : 'Current liabilities', 'total_cl'],
-    ['nonCurrentLiabilities', isAr ? 'خصوم غير متداولة' : 'Non-current liabilities', 'total_ncl'],
-    ['equity', isAr ? 'حقوق الملكية' : 'Equity', 'total_eq'],
+    ['currentAssets', isAr ? 'أولاً: الأصول المتداولة' : 'Current Assets', 'total_ca'],
+    ['nonCurrentAssets', isAr ? 'ثانياً: الأصول غير المتداولة' : 'Non-Current Assets', 'total_nca'],
+    ['currentLiabilities', isAr ? 'ثالثاً: الالتزامات المتداولة' : 'Current Liabilities', 'total_cl'],
+    ['nonCurrentLiabilities', isAr ? 'رابعاً: الالتزامات غير المتداولة' : 'Non-Current Liabilities', 'total_ncl'],
+    ['equity', isAr ? 'خامساً: حقوق الملكية' : 'Equity', 'total_eq'],
   ];
   for (const [sec, title, totalKey] of SECTIONS) {
-    sectionTitleRow(wsBS, br, title, 3); br++;
+    sectionTitleRow(wsBS, br, title, 5); br++;
     const keys = [];
-    for (const line of P.lines.filter(l => l.section === sec)) { emitBsLine(line); keys.push(line.key); }
+    for (const line of P.lines.filter(l => l.section === sec && l.key !== 'net_profit')) {
+      emitBsLine(line);
+      keys.push(line.key);
+    }
     if (sec === 'equity') {
-      // net profit closes equity
-      wsBS.getCell(br, 1).value = isAr ? 'نتيجة الفترة' : 'Result for the period';
-      wsBS.getCell(br, 2).value = withResult({ formula: 'Income!total_np_placeholder' }, P.totalEquity - keys.reduce((a, k) => a + (P.lines.find(l => l.key === k)?.cur ?? 0), 0));
-      wsBS.getCell(br, 1).font = { bold: true };
-      // the real formula is patched below after the Income sheet exists
+      const npVal = P.totalEquity - keys.reduce((a, k) => a + (P.lines.find(l => l.key === k)?.cur ?? 0), 0);
+      const npPrev = P.totalEquityPrev - keys.reduce((a, k) => a + (P.lines.find(l => l.key === k)?.prev ?? 0), 0);
+      wsBS.getCell(br, 1).value = isAr ? 'صافي ربح / (خسارة) الفترة' : 'Result for the period';
+      wsBS.getCell(br, 2).value = withResult({ formula: 'Income!total_np_placeholder' }, npVal);
+      wsBS.getCell(br, 3).value = npPrev;
+      wsBS.getCell(br, 4).value = withResult({ formula: `B${br}-C${br}` }, npVal - npPrev);
+      wsBS.getCell(br, 5).value = '15';
+      for (let c = 2; c <= 4; c++) wsBS.getCell(br, c).numFmt = moneyFmt;
+      wsBS.getCell(br, 1).alignment = alignText();
+      wsBS.getCell(br, 5).alignment = alignCenter();
       bsCell.net_profit = { cur: `B${br}`, prev: `C${br}` };
       keys.push('net_profit');
       br++;
     }
-    emitBsSubtotal((isAr ? 'إجمالي ' : 'Total ') + title, keys, totalKey);
+    emitBsSubtotal((isAr ? 'إجمالي ' : 'Total ') + title.replace(/^[^:]+:\s*/, ''), keys, totalKey, P.sections[sec].current, P.sections[sec].previous, false);
     if (sec === 'nonCurrentAssets') {
-      sectionTitleRow(wsBS, br, isAr ? 'إجمالي الأصول' : 'TOTAL ASSETS', 3);
-      wsBS.getCell(br, 2).value = { formula: `${bsCell.total_ca.cur}+${bsCell.total_nca.cur}` };
-      wsBS.getCell(br, 3).value = { formula: `${bsCell.total_ca.prev}+${bsCell.total_nca.prev}` };
-      for (let c = 2; c <= 3; c++) wsBS.getCell(br, c).numFmt = moneyFmt;
-      wsBS.getRow(br).font = { bold: true };
-      bsCell.total_assets = { cur: `B${br}`, prev: `C${br}` };
-      br++;
+      emitBsSubtotal(isAr ? 'إجمالي الأصول' : 'TOTAL ASSETS', ['total_ca', 'total_nca'], 'total_assets', P.totalAssets, P.totalAssetsPrev, true);
     }
     if (sec === 'nonCurrentLiabilities') {
-      sectionTitleRow(wsBS, br, isAr ? 'إجمالي الالتزامات' : 'TOTAL LIABILITIES', 3);
-      wsBS.getCell(br, 2).value = { formula: `${bsCell.total_cl.cur}+${bsCell.total_ncl.cur}` };
-      wsBS.getCell(br, 3).value = { formula: `${bsCell.total_cl.prev}+${bsCell.total_ncl.prev}` };
-      for (let c = 2; c <= 3; c++) wsBS.getCell(bsCell ? br : br, c).numFmt = moneyFmt;
-      wsBS.getCell(br, 2).numFmt = moneyFmt; wsBS.getCell(br, 3).numFmt = moneyFmt;
-      wsBS.getRow(br).font = { bold: true };
-      bsCell.total_liab = { cur: `B${br}`, prev: `C${br}` };
-      br++;
+      emitBsSubtotal(isAr ? 'إجمالي الالتزامات' : 'TOTAL LIABILITIES', ['total_cl', 'total_ncl'], 'total_liab', P.totalLiabilities, P.totalLiabilitiesPrev, false);
     }
   }
-  // balance check
-  {
-    wsBS.getCell(br, 1).value = isAr ? 'التحقق: الأصول − (الالتزامات + حقوق الملكية)' : 'Check: assets − (liabilities + equity)';
-    wsBS.getCell(br, 2).value = withResult({
-      formula: `${bsCell.total_assets.cur}-(${bsCell.total_liab.cur}+${bsCell.total_eq.cur})`,
-    }, state.statements.identity.diff);
-    wsBS.getCell(br, 2).numFmt = moneyFmt;
-    wsBS.getCell(br, 1).alignment = alignText();
-    wsBS.getRow(br).font = { bold: true, italic: true };
-    br++;
-  }
-  polishTable(wsBS, 5, br - 1, 3);
-  styleTotals(wsBS, br - 1, 3);
-  footerNote(wsBS, br + 1, 3, isAr
-    ? 'ملخص: المركز المالي وفق التصنيف v8 — الأصول المتداولة وغير المتداولة، الالتزامات، وحقوق الملكية مقفلة بنتيجة الفترة.'
-    : 'Summary: financial position per the v8 classification — current/non-current assets, liabilities, and equity closed with the period result.');
+  emitBsSubtotal(isAr ? 'إجمالي الالتزامات وحقوق الملكية' : 'TOTAL LIABILITIES & EQUITY', ['total_liab', 'total_eq'], 'total_le', P.totalLiabilities + P.totalEquity, P.totalLiabilitiesPrev + P.totalEquityPrev, true);
+
+  wsBS.getCell(br, 1).value = isAr ? 'فحص توازن الميزانية: الأصول − (الالتزامات + حقوق الملكية)' : 'Balance Check: Assets − (Liabilities + Equity)';
+  wsBS.getCell(br, 2).value = withResult({ formula: `${bsCell.total_assets.cur}-${bsCell.total_le.cur}` }, state.statements.identity.diff);
+  wsBS.getCell(br, 2).numFmt = moneyFmt;
+  wsBS.getCell(br, 1).alignment = alignText();
+  wsBS.getRow(br).font = { bold: true, italic: true };
+  br++;
+
+  polishTable(wsBS, 5, br - 1, 5);
+  footerNote(wsBS, br + 1, 5, isAr
+    ? 'ملخص: المركز المالي وفق معيار IAS 1 وهيكل v8 المعتمد — الأصول المتداولة (4 بنود)، غير المتداولة (4 بنود)، والالتزامات المتداولة (3 بنود).'
+    : 'Summary: statement of financial position per IAS 1 and the approved v8 structure.');
   setupPrint(wsBS);
 
-  // ================= Sheet: قائمة الدخل (Income) =================
+  // ================= 5. قائمة الدخل (Multi-Step Income Statement — 5 Columns) =================
   const wsIS = wb.addWorksheet(N.is);
-  addHeader(wsIS, isAr ? 'قائمة الدخل (متعددة الخطوات)' : 'Income Statement (multi-step)', 'C', `${N.settings}!B${COMPANY_ROW}`);
-  wsIS.getRow(4).values = [isAr ? 'البند' : 'Line', isAr ? 'الحالي' : 'Current', isAr ? 'السابق' : 'Previous'];
-  styleHeaderRow(wsIS, 4, 3);
-  wsIS.getColumn(1).width = 48; wsIS.getColumn(2).width = 24; wsIS.getColumn(3).width = 24;
+  addHeader(wsIS, isAr ? 'قائمة الدخل المقارنة (متعددة الخطوات)' : 'Income Statement (Multi-Step)', 'E', `${N.settings}!B${COMPANY_ROW}`);
+  wsIS.getRow(4).values = isAr
+    ? ['البند', 'الحالي', 'السابق', 'التغير', 'الإيضاح']
+    : ['Line', 'Current', 'Previous', 'Variance', 'Note'];
+  styleHeaderRow(wsIS, 4, 5);
+  wsIS.getColumn(1).width = 48; wsIS.getColumn(2).width = 22; wsIS.getColumn(3).width = 22;
+  wsIS.getColumn(4).width = 20; wsIS.getColumn(5).width = 11;
   wsIS.views = [{ rightToLeft: isAr, showGridLines: false, zoomScale: 100 }];
 
   const INC = state.statements.income;
@@ -412,169 +409,218 @@ function buildWorkbook(state, ExcelJS) {
     wsIS.getCell(ir, 1).value = isAr ? line.ar : line.en;
     wsIS.getCell(ir, 2).value = withResult(ref(leafRefs(line, 'F'), { flip: line.flip }), line.cur);
     wsIS.getCell(ir, 3).value = withResult(ref(prevLeafRefs(line, 'C'), { flip: line.flip }), line.prev);
-    wsIS.getCell(ir, 2).numFmt = moneyFmt; wsIS.getCell(ir, 3).numFmt = moneyFmt;
+    wsIS.getCell(ir, 4).value = withResult({ formula: `B${ir}-C${ir}` }, (line.cur || 0) - (line.prev || 0));
+    wsIS.getCell(ir, 5).value = NOTE_MAP[line.key] || '';
+    for (let c = 2; c <= 4; c++) wsIS.getCell(ir, c).numFmt = moneyFmt;
     wsIS.getCell(ir, 1).alignment = alignText();
+    wsIS.getCell(ir, 5).alignment = alignCenter();
     isCell[line.key] = { cur: `B${ir}`, prev: `C${ir}` };
     ir++;
   };
-  const emitIsAgg = (label, formula, result, key, bold = false) => {
+  const emitIsAgg = (label, formulaCur, resCur, formulaPrev, resPrev, key, isGrand = false, isPct = false) => {
     wsIS.getCell(ir, 1).value = label;
-    wsIS.getCell(ir, 2).value = withResult({ formula }, result);
-    wsIS.getCell(ir, 3).value = 0; // previous mirrors patched below
-    wsIS.getCell(ir, 2).numFmt = moneyFmt; wsIS.getCell(ir, 3).numFmt = moneyFmt;
+    wsIS.getCell(ir, 2).value = withResult({ formula: formulaCur }, resCur);
+    wsIS.getCell(ir, 3).value = formulaPrev ? withResult({ formula: formulaPrev }, resPrev) : (resPrev || 0);
+    wsIS.getCell(ir, 4).value = withResult({ formula: `B${ir}-C${ir}` }, (resCur || 0) - (resPrev || 0));
+    for (let c = 2; c <= 4; c++) wsIS.getCell(ir, c).numFmt = isPct ? '0.0%' : moneyFmt;
     wsIS.getCell(ir, 1).alignment = alignText();
-    if (bold) wsIS.getRow(ir).font = { bold: true };
+    if (!isPct) styleTotals(wsIS, ir, 5, isGrand);
+    else wsIS.getRow(ir).font = { bold: true, italic: true };
     isCell[key] = { cur: `B${ir}`, prev: `C${ir}` };
     ir++;
   };
 
-  sectionTitleRow(wsIS, ir, isAr ? 'الإيرادات' : 'Revenue', 3); ir++;
+  sectionTitleRow(wsIS, ir, isAr ? 'أولاً: الإيرادات والتكاليف المباشرة والتشغيلية' : 'Revenue & Direct/Operating Costs', 5); ir++;
   for (const line of INC.lines.filter(l => ['revenue', 'rent_rev', 'other_rev'].includes(l.key))) emitIsLine(line);
+  const revKeys = ['revenue', 'rent_rev', 'other_rev'].filter(k => isCell[k]);
   emitIsAgg(isAr ? 'إجمالي الإيرادات' : 'Total revenue',
-    ['revenue', 'rent_rev', 'other_rev'].filter(k => isCell[k]).map(k => isCell[k].cur).join('+'),
-    INC.revenue, 'total_rev', true);
-  emitIsAgg(isAr ? 'إجمالي الإيرادات (سابق)' : 'Total revenue (previous)',
-    ['revenue', 'rent_rev', 'other_rev'].filter(k => isCell[k]).map(k => isCell[k].prev).join('+'),
-    INC.revenuePrev, 'total_rev_prev');
+    revKeys.map(k => isCell[k].cur).join('+') || '0', INC.revenue,
+    revKeys.map(k => isCell[k].prev).join('+') || '0', INC.revenuePrev,
+    'total_rev', false, false);
 
-  sectionTitleRow(wsIS, ir, isAr ? 'التكاليف المباشرة والتشغيلية' : 'Direct & Operating Costs', 3); ir++;
   for (const line of INC.lines.filter(l => ['purchases', 'op_exp'].includes(l.key))) emitIsLine(line);
+  const dirKeys = ['purchases', 'op_exp'].filter(k => isCell[k]);
   emitIsAgg(isAr ? 'مجمل الربح' : 'Gross profit',
-    `${isCell.total_rev.cur}-(${['purchases', 'op_exp'].filter(k => isCell[k]).map(k => isCell[k].cur).join('+')})`,
-    INC.grossProfit, 'gross_profit', true);
-  emitIsAgg(isAr ? 'نسبة مجمل الربح' : 'Gross margin %',
-    isCell.total_rev.cur ? `IF(${isCell.total_rev.cur}=0,0,${isCell.gross_profit.cur}/${isCell.total_rev.cur})` : 0,
-    INC.grossMargin || 0, 'gross_margin_pct');
-  wsIS.getCell(isCell.gross_margin_pct.cur.replace('B', ''), 2).numFmt = '0.0%';
+    `${isCell.total_rev.cur}-(${dirKeys.map(k => isCell[k].cur).join('+') || '0'})`, INC.grossProfit,
+    `${isCell.total_rev.prev}-(${dirKeys.map(k => isCell[k].prev).join('+') || '0'})`, INC.prevGrossProfit,
+    'gross_profit', false, false);
+  emitIsAgg(isAr ? 'هامش مجمل الربح (%)' : 'Gross margin %',
+    `IF(${isCell.total_rev.cur}=0,0,${isCell.gross_profit.cur}/${isCell.total_rev.cur})`, INC.grossMargin || 0,
+    `IF(${isCell.total_rev.prev}=0,0,${isCell.gross_profit.prev}/${isCell.total_rev.prev})`, INC.revenuePrev > 0 ? INC.prevGrossProfit / INC.revenuePrev : 0,
+    'gross_margin_pct', false, true);
 
-  sectionTitleRow(wsIS, ir, isAr ? 'المصاريف تحت مجمل الربح' : 'Below Gross Profit', 3); ir++;
+  sectionTitleRow(wsIS, ir, isAr ? 'ثانياً: المصاريف الإدارية والتسويقية والتمويلية' : 'Administrative, Advertising & Financing Expenses', 5); ir++;
   for (const line of INC.lines.filter(l => ['admin_exp', 'advertising', 'financing'].includes(l.key))) emitIsLine(line);
+  const admKeys = ['admin_exp', 'advertising', 'financing'].filter(k => isCell[k]);
+  emitIsAgg(isAr ? 'إجمالي التكاليف والمصروفات' : 'Total costs & expenses',
+    `${dirKeys.map(k => isCell[k].cur).join('+') || '0'}+${admKeys.map(k => isCell[k].cur).join('+') || '0'}`, INC.totalUses,
+    `${dirKeys.map(k => isCell[k].prev).join('+') || '0'}+${admKeys.map(k => isCell[k].prev).join('+') || '0'}`, INC.prevDirectCosts + INC.prevBelowGross,
+    'total_expenses', false, false);
   emitIsAgg(isAr ? 'صافي ربح الفترة' : 'Net profit for the period',
-    `${isCell.gross_profit.cur}-(${['admin_exp', 'advertising', 'financing'].filter(k => isCell[k]).map(k => isCell[k].cur).join('+')})`,
-    INC.netProfit, 'net_profit', true);
-  emitIsAgg(isAr ? 'نسبة صافي الربح' : 'Net margin %',
-    isCell.total_rev.cur ? `IF(${isCell.total_rev.cur}=0,0,${isCell.net_profit.cur}/${isCell.total_rev.cur})` : 0,
-    INC.netMargin || 0, 'net_margin_pct');
-  wsIS.getCell(isCell.net_margin_pct.cur.replace('B', ''), 2).numFmt = '0.0%';
+    `${isCell.gross_profit.cur}-(${admKeys.map(k => isCell[k].cur).join('+') || '0'})`, INC.netProfit,
+    `${isCell.gross_profit.prev}-(${admKeys.map(k => isCell[k].prev).join('+') || '0'})`, INC.prevNetProfit,
+    'net_profit', true, false);
+  emitIsAgg(isAr ? 'هامش صافي الربح (%)' : 'Net margin %',
+    `IF(${isCell.total_rev.cur}=0,0,${isCell.net_profit.cur}/${isCell.total_rev.cur})`, INC.netMargin || 0,
+    `IF(${isCell.total_rev.prev}=0,0,${isCell.net_profit.prev}/${isCell.total_rev.prev})`, INC.revenuePrev > 0 ? INC.prevNetProfit / INC.revenuePrev : 0,
+    'net_margin_pct', false, true);
 
-  polishTable(wsIS, 5, ir - 1, 3);
-  styleTotals(wsIS, ir - 1, 3);
-  footerNote(wsIS, ir + 1, 3, isAr
-    ? 'ملخص: قائمة الدخل متعددة الخطوات — مجمل الربح (الإيرادات − التكلفة المباشرة والتشغيل) ثم صافي ربح الفترة بعد المصاريف الإدارية والدعاية والتمويل.'
-    : 'Summary: multi-step income statement — gross profit (revenue − direct & operating costs), then net profit after admin, advertising and financing expenses.');
+  polishTable(wsIS, 5, ir - 1, 5);
+  footerNote(wsIS, ir + 1, 5, isAr
+    ? 'ملخص: قائمة الدخل متعددة الخطوات — مجمل الربح بعد تكلفة النشاط ومصاريف التشغيل، ثم صافي الربح بعد المصاريف الإدارية والدعاية والتمويل.'
+    : 'Summary: multi-step income statement per approved v8 structure.');
   setupPrint(wsIS);
 
-  // patch the equity net-profit row to reference the Income sheet
-  {
-    const wsBSx = wb.getWorksheet(N.bs);
-    const npCell = bsCell.net_profit;
-    if (npCell) {
-      wsBSx.getCell(npCell.cur).value = withResult({
-        formula: `${N.is}!${isCell.net_profit.cur}`,
-      }, INC.netProfit);
-      // previous column: prior net profit from the model (a live prior P&L
-      // needs a prior TB; the model carries the computed prior figure)
-      wsBSx.getCell(npCell.prev).value = INC.prevNetProfit || 0;
-    }
+  if (bsCell.net_profit) {
+    wsBS.getCell(bsCell.net_profit.cur).value = withResult({ formula: `${N.is}!${isCell.net_profit.cur}` }, INC.netProfit);
+    wsBS.getCell(bsCell.net_profit.prev).value = withResult({ formula: `${N.is}!${isCell.net_profit.prev}` }, INC.prevNetProfit);
   }
 
-  // ================= Sheet: التغيرات في حقوق الملكية =================
+  // ================= 6. التغيرات في حقوق الملكية =================
   {
     const wsEq = wb.addWorksheet(N.eq);
-    addHeader(wsEq, isAr ? 'قائمة التغيرات في حقوق الملكية' : 'Statement of Changes in Equity', 'C', `${N.settings}!B${COMPANY_ROW}`);
-    wsEq.getRow(4).values = [isAr ? 'البند' : 'Line', isAr ? 'الحالي' : 'Current', isAr ? 'السابق' : 'Previous'];
-    styleHeaderRow(wsEq, 4, 3);
-    wsEq.getColumn(1).width = 48; wsEq.getColumn(2).width = 24; wsEq.getColumn(3).width = 24;
-    const eq = state.statements.equity;
+    wsEq.views = [{ rightToLeft: isAr, showGridLines: false }];
+    addHeader(wsEq, isAr ? 'قائمة التغيرات في حقوق الملكية' : 'Statement of Changes in Equity', 'D', `${N.settings}!B${COMPANY_ROW}`);
+    wsEq.getRow(4).values = isAr
+      ? ['البند', 'السابق', 'الحركة وصافي الربح', 'الحالي']
+      : ['Line', 'Previous', 'Movement & Net Profit', 'Current'];
+    styleHeaderRow(wsEq, 4, 4);
+    wsEq.getColumn(1).width = 44; wsEq.getColumn(2).width = 22; wsEq.getColumn(3).width = 24; wsEq.getColumn(4).width = 22;
     const BSNAME = N.bs;
     const rows = [
       [isAr ? 'رأس المال' : 'Capital', 'capital'],
-      [isAr ? 'الأرباح والخسائر المدورة' : 'Retained earnings', 'retained'],
       [isAr ? 'الاحتياطيات' : 'Reserves', 'reserves'],
+      [isAr ? 'الأرباح والخسائر المدورة' : 'Retained earnings', 'retained'],
       [isAr ? 'تسويات سنوات سابقة' : 'Prior-year adjustments', 'prior_adj'],
     ];
     let er = 5;
-    const eqRefs = [];
     for (const [label, key] of rows) {
-      wsEq.getCell(er, 1).value = label;
+      const line = P.lines.find(l => l.key === key) || { cur: 0, prev: 0 };
       const cell = bsCell[key];
-      wsEq.getCell(er, 2).value = cell ? { formula: `${BSNAME}!${cell.cur}` } : 0;
-      wsEq.getCell(er, 3).value = cell ? { formula: `${BSNAME}!${cell.prev}` } : 0;
-      for (let c = 2; c <= 3; c++) wsEq.getCell(er, c).numFmt = moneyFmt;
+      wsEq.getCell(er, 1).value = label;
+      wsEq.getCell(er, 2).value = cell ? withResult({ formula: `${BSNAME}!${cell.prev}` }, line.prev) : 0;
+      wsEq.getCell(er, 3).value = withResult({ formula: `D${er}-B${er}` }, (line.cur || 0) - (line.prev || 0));
+      wsEq.getCell(er, 4).value = cell ? withResult({ formula: `${BSNAME}!${cell.cur}` }, line.cur) : 0;
+      for (let c = 2; c <= 4; c++) wsEq.getCell(er, c).numFmt = moneyFmt;
       wsEq.getCell(er, 1).alignment = alignText();
-      if (cell) eqRefs.push(`${BSNAME}!${cell.cur}`);
       er++;
     }
-    wsEq.getCell(er, 1).value = isAr ? 'نتيجة الفترة' : 'Result for the period';
-    wsEq.getCell(er, 2).value = withResult({ formula: `${N.is}!${isCell.net_profit.cur}` }, INC.netProfit);
-    wsEq.getCell(er, 3).value = INC.prevNetProfit || 0;
-    wsEq.getCell(er, 2).numFmt = moneyFmt; wsEq.getCell(er, 3).numFmt = moneyFmt;
+    wsEq.getCell(er, 1).value = isAr ? 'صافي ربح / (خسارة) الفترة' : 'Result for the period';
+    wsEq.getCell(er, 2).value = withResult({ formula: `${N.is}!${isCell.net_profit.prev}` }, INC.prevNetProfit);
+    wsEq.getCell(er, 3).value = withResult({ formula: `D${er}-B${er}` }, INC.netProfit - INC.prevNetProfit);
+    wsEq.getCell(er, 4).value = withResult({ formula: `${N.is}!${isCell.net_profit.cur}` }, INC.netProfit);
+    for (let c = 2; c <= 4; c++) wsEq.getCell(er, c).numFmt = moneyFmt;
+    wsEq.getCell(er, 1).alignment = alignText();
     er++;
+
     wsEq.getCell(er, 1).value = isAr ? 'إجمالي حقوق الملكية' : 'Total equity';
-    wsEq.getCell(er, 2).value = withResult({
-      formula: `SUM(${[...eqRefs, `B${er - 1}`].join(',')})`,
-    }, P.totalEquity);
-    wsEq.getCell(er, 3).value = withResult({ formula: `${BSNAME}!${bsCell.total_eq.prev}` }, P.totalEquityPrev);
-    wsEq.getCell(er, 2).numFmt = moneyFmt; wsEq.getCell(er, 3).numFmt = moneyFmt;
-    wsEq.getRow(er).font = { bold: true };
-    styleTotals(wsEq, er, 3);
-    footerNote(wsEq, er + 2, 3, isAr
-      ? 'ملخص: حقوق الملكية تشمل نتيجة الفترة — الإجمالي يطابق ورقة المركز المالي.'
-      : 'Summary: equity includes the period result — the total ties to the Position sheet.');
+    wsEq.getCell(er, 2).value = withResult({ formula: `SUM(B5:B${er - 1})` }, P.totalEquityPrev);
+    wsEq.getCell(er, 3).value = withResult({ formula: `SUM(C5:C${er - 1})` }, P.totalEquity - P.totalEquityPrev);
+    wsEq.getCell(er, 4).value = withResult({ formula: `SUM(D5:D${er - 1})` }, P.totalEquity);
+    for (let c = 2; c <= 4; c++) wsEq.getCell(er, c).numFmt = moneyFmt;
+    wsEq.getCell(er, 1).alignment = alignText();
+    styleTotals(wsEq, er, 4, true);
+    polishTable(wsEq, 5, er - 1, 4);
     setupPrint(wsEq);
   }
 
-  // ================= Sheet: التدفقات النقدية =================
+  // ================= 7. التدفقات النقدية (Full IAS 7 Indirect Method) =================
   {
     const wsCF = wb.addWorksheet(N.cf);
-    addHeader(wsCF, isAr ? 'قائمة التدفقات النقدية (طريقة غير مباشرة مبسطة)' : 'Cash Flows (simplified indirect)', 'C', `${N.settings}!B${COMPANY_ROW}`);
-    wsCF.getRow(4).values = [isAr ? 'البند' : 'Line', isAr ? 'القيمة' : 'Amount'];
-    styleHeaderRow(wsCF, 4, 2);
-    wsCF.getColumn(1).width = 52; wsCF.getColumn(2).width = 24;
+    wsCF.views = [{ rightToLeft: isAr, showGridLines: false }];
+    addHeader(wsCF, isAr ? 'قائمة التدفقات النقدية (الطريقة غير المباشرة)' : 'Cash Flows (IAS 7 Indirect)', 'C', `${N.settings}!B${COMPANY_ROW}`);
+    wsCF.getRow(4).values = isAr ? ['البيان', 'المبلغ (ريال)', 'ملاحظات المراجعة'] : ['Line', 'Amount', 'Notes'];
+    styleHeaderRow(wsCF, 4, 3);
+    wsCF.getColumn(1).width = 50; wsCF.getColumn(2).width = 24; wsCF.getColumn(3).width = 36;
     const BSNAME = N.bs;
     const ISNAME = N.is;
     let cr = 5;
-    const cfRow = (label, formula, result) => {
+    const cfRow = (label, formula, result, note = '', isSub = false, isGrand = false) => {
       wsCF.getCell(cr, 1).value = label;
       wsCF.getCell(cr, 2).value = withResult({ formula }, result);
+      wsCF.getCell(cr, 3).value = note;
       wsCF.getCell(cr, 2).numFmt = moneyFmt;
       wsCF.getCell(cr, 1).alignment = alignText();
-      cr++;
+      wsCF.getCell(cr, 3).alignment = alignText();
+      wsCF.getCell(cr, 3).font = { size: 9.5, italic: true, color: { argb: 'FF64748B' } };
+      if (isSub || isGrand) styleTotals(wsCF, cr, 3, isGrand);
+      return cr++;
     };
     const delta = key => {
       const l = P.lines.find(x => x.key === key) || { cur: 0, prev: 0 };
       const cell = bsCell[key];
-      return { f: cell ? `${BSNAME}!${cell.cur}-${BSNAME}!${cell.prev}` : '0', v: l.cur - l.prev };
+      return { f: cell ? `${BSNAME}!${cell.cur}-${BSNAME}!${cell.prev}` : '0', v: (l.cur || 0) - (l.prev || 0) };
     };
-    cfRow(isAr ? 'صافي ربح الفترة' : 'Net profit', `${ISNAME}!${isCell.net_profit.cur}`, INC.netProfit);
+
+    sectionTitleRow(wsCF, cr, isAr ? 'أولاً: التدفقات النقدية من الأنشطة التشغيلية' : 'Operating Activities', 3); cr++;
+    const rOpStart = cr;
+    cfRow(isAr ? 'التغير في نتيجة الفترة' : 'Change in period result', `${ISNAME}!${isCell.net_profit.cur}-${ISNAME}!${isCell.net_profit.prev}`, INC.netProfit - INC.prevNetProfit, isAr ? 'من قائمة الدخل' : 'From Income Statement');
     const recv = delta('receivables');
-    cfRow(isAr ? '(التغير في العملاء)' : '(Change in receivables)', `-(${recv.f})`, -recv.v);
+    cfRow(isAr ? 'التغير في العملاء (ذمم مدينة)' : 'Change in trade receivables', `-(${recv.f})`, -recv.v);
     const wipD = delta('wip');
-    cfRow(isAr ? '(التغير في أعمال تحت التنفيذ)' : '(Change in WIP)', `-(${wipD.f})`, -wipD.v);
+    cfRow(isAr ? 'التغير في أعمال تحت التنفيذ' : 'Change in work in progress', `-(${wipD.f})`, -wipD.v);
+    const ocaD = delta('other_debit');
+    cfRow(isAr ? 'التغير في الذمم والأرصدة المدينة الأخرى' : 'Change in other debit balances', `-(${ocaD.f})`, -ocaD.v);
     const supD = delta('suppliers');
-    cfRow(isAr ? 'التغير في الموردين' : 'Change in suppliers', `(${supD.f})`, supD.v);
-    const banks = delta('banks');
-    const od = delta('overdraft');
-    cfRow(isAr ? 'صافي التغير في النقد والمكشوف (تقريبي)' : 'Net change in cash & overdraft (approx.)',
-      `(${banks.f})+(${od.f})`, (banks.v + od.v));
-    styleTotals(wsCF, cr - 1, 2);
-    footerNote(wsCF, cr + 1, 2, isAr
-      ? 'ملخص: طريقة غير مباشرة مبسطة — نتيجة الفترة مع تسويات رأس المال العامل (تقريبي لأغراض العرض).'
-      : 'Summary: simplified indirect method — net profit adjusted for working-capital movements (approximate, for presentation).');
+    const oclD = delta('other_credit');
+    const eosD = delta('emp_prov');
+    cfRow(isAr ? 'التغير في الموردين والذمم الدائنة الأخرى' : 'Change in payables & other liabilities', `(${supD.f})+(${oclD.f})+(${eosD.f})`, supD.v + oclD.v + eosD.v);
+    const rOpEnd = cr - 1;
+    const cfoVal = (INC.netProfit - INC.prevNetProfit) - recv.v - wipD.v - ocaD.v + (supD.v + oclD.v + eosD.v);
+    const rCfo = cfRow(isAr ? 'صافي التدفقات النقدية من الأنشطة التشغيلية' : 'Net cash from operating activities', `SUM(B${rOpStart}:B${rOpEnd})`, cfoVal, '', true);
+
+    sectionTitleRow(wsCF, cr, isAr ? 'ثانياً: التدفقات النقدية من الأنشطة الاستثمارية' : 'Investing Activities', 3); cr++;
+    const rInvStart = cr;
+    const faD = delta('fixed_assets');
+    cfRow(isAr ? 'صافي التغير في الأصول الثابتة' : 'Net change in fixed assets', `-(${faD.f})`, -faD.v);
+    const invReD = delta('inv_re');
+    cfRow(isAr ? 'إضافات استثمارات عقارية' : 'Additions to investment properties', `-(${invReD.f})`, -invReD.v);
+    const invFnD = delta('inv_funds');
+    cfRow(isAr ? 'متحصلات تصفية الاستثمار في صناديق عقارية' : 'Proceeds from real estate funds', `-(${invFnD.f})`, -invFnD.v);
+    const rInvEnd = cr - 1;
+    const cfiVal = -faD.v - invReD.v - invFnD.v;
+    const rCfi = cfRow(isAr ? 'صافي التدفقات النقدية من الأنشطة الاستثمارية' : 'Net cash from investing activities', `SUM(B${rInvStart}:B${rInvEnd})`, cfiVal, '', true);
+
+    sectionTitleRow(wsCF, cr, isAr ? 'ثانياً: التدفقات النقدية من الأنشطة التمويلية' : 'Financing Activities', 3); cr++;
+    const rFinStart = cr;
+    const loanD = delta('loans_lt');
+    cfRow(isAr ? 'صافي التغير في القروض طويلة الأجل' : 'Net change in long-term loans', `(${loanD.f})`, loanD.v);
+    const rpCrD = delta('related_cr');
+    const rpDrD = delta('related_dr');
+    cfRow(isAr ? 'صافي حركة حسابات الأطراف ذات العلاقة' : 'Net related-party movements', `(${rpCrD.f})-(${rpDrD.f})`, rpCrD.v - rpDrD.v);
+    const retD = delta('retained');
+    cfRow(isAr ? 'التغير في الأرباح المبقاة والتسويات' : 'Change in retained earnings', `(${retD.f})`, retD.v);
+    const rFinEnd = cr - 1;
+    const cffVal = loanD.v + (rpCrD.v - rpDrD.v) + retD.v;
+    const rCff = cfRow(isAr ? 'صافي التدفقات النقدية من الأنشطة التمويلية' : 'Net cash from financing activities', `SUM(B${rFinStart}:B${rFinEnd})`, cffVal, '', true);
+
+    const banksLine = P.lines.find(x => x.key === 'banks') || { cur: 0, prev: 0 };
+    const odLine = P.lines.find(x => x.key === 'overdraft') || { cur: 0, prev: 0 };
+    const openCash = (banksLine.prev || 0) - (odLine.prev || 0);
+    const closeCash = (banksLine.cur || 0) - (odLine.cur || 0);
+    cfRow(isAr ? 'صافي التغير في النقد وما في حكمه خلال الفترة' : 'Net change in cash & equivalents', `B${rCfo}+B${rCfi}+B${rCff}`, cfoVal + cfiVal + cffVal, '', true);
+    const odCell = bsCell.overdraft || null;
+    const openF = odCell ? `${BSNAME}!${bsCell.banks.prev}-${BSNAME}!${odCell.prev}` : `${BSNAME}!${bsCell.banks.prev}`;
+    const closeF = odCell ? `${BSNAME}!${bsCell.banks.cur}-${BSNAME}!${odCell.cur}` : `${BSNAME}!${bsCell.banks.cur}`;
+    cfRow(isAr ? 'صافي النقد في بداية الفترة' : 'Opening net cash', openF, openCash);
+    cfRow(isAr ? 'صافي النقد في نهاية الفترة' : 'Closing net cash', closeF, closeCash, isAr ? 'النقد لدى البنوك − سحوبات على المكشوف' : 'Cash & Banks − Overdraft', false, true);
+    polishTable(wsCF, 5, cr - 1, 3);
     setupPrint(wsCF);
   }
 
-  // ================= Sheet: النسب المالية =================
+  // ================= 8. النسب المالية (Ratios & Bank Leverage) =================
   {
     const wsR = wb.addWorksheet(N.ratios);
-    addHeader(wsR, isAr ? 'تحليل النسب المالية' : 'Financial Ratio Analysis', 'F', `${N.settings}!B${COMPANY_ROW}`);
-    wsR.getRow(4).values = [
-      isAr ? 'النسبة' : 'Ratio', isAr ? 'المعادلة' : 'Formula', isAr ? 'الفترة الحالية' : 'Current',
-      isAr ? 'الفترة السابقة' : 'Previous', isAr ? 'المعيار' : 'Benchmark', isAr ? 'التقييم' : 'Status',
-    ];
-    styleHeaderRow(wsR, 4, 6);
-    wsR.getColumn(1).width = 32; wsR.getColumn(2).width = 36;
-    wsR.getColumn(3).width = 16; wsR.getColumn(4).width = 16; wsR.getColumn(5).width = 12; wsR.getColumn(6).width = 12;
+    wsR.views = [{ rightToLeft: isAr, showGridLines: false }];
+    addHeader(wsR, isAr ? 'تحليل النسب والمؤشرات المالية والرافعة البنكية' : 'Financial Ratio & Bank Leverage Analysis', 'G', `${N.settings}!B${COMPANY_ROW}`);
+    wsR.getRow(4).values = isAr
+      ? ['المؤشر المالي', 'المعادلة المحاسبية', 'الحالي', 'السابق', 'معيار البنك', 'التقييم', 'التفسير والتوصية']
+      : ['Ratio', 'Formula', 'Current', 'Previous', 'Benchmark', 'Status', 'Interpretation & Action'];
+    styleHeaderRow(wsR, 4, 7);
+    wsR.getColumn(1).width = 32; wsR.getColumn(2).width = 34;
+    wsR.getColumn(3).width = 14; wsR.getColumn(4).width = 14; wsR.getColumn(5).width = 14;
+    wsR.getColumn(6).width = 12; wsR.getColumn(7).width = 44;
+
     const BSNAME = N.bs;
     const ISNAME = N.is;
     const sRef = key => `${BSNAME}!${bsCell[key].cur}`;
@@ -585,12 +631,14 @@ function buildWorkbook(state, ExcelJS) {
     const F = {
       current_ratio: [`IF(${sRef('total_cl')}=0,"—",${sRef('total_ca')}/${sRef('total_cl')})`,
                       `IF(${sPrev('total_cl')}=0,"—",${sPrev('total_ca')}/${sPrev('total_cl')})`],
-      quick_ratio: [`IF(${sRef('total_cl')}=0,"—",(${sRef('total_ca')}-${sRef('wip')})/${sRef('total_cl')})`,
-                    `IF(${sPrev('total_cl')}=0,"—",(${sPrev('total_ca')}-${sPrev('wip')})/${sPrev('total_cl')})`],
+      quick_ratio: [`IF(${sRef('total_cl')}=0,"—",(${sRef('banks')}+${sRef('receivables')})/${sRef('total_cl')})`,
+                    `IF(${sPrev('total_cl')}=0,"—",(${sPrev('banks')}+${sPrev('receivables')})/${sPrev('total_cl')})`],
       cash_ratio: [`IF(${sRef('total_cl')}=0,"—",${sRef('banks')}/${sRef('total_cl')})`,
                    `IF(${sPrev('total_cl')}=0,"—",${sPrev('banks')}/${sPrev('total_cl')})`],
-      wip_turnover: [`IF(${sRef('wip')}=0,"—",(${iRef('total_rev')}-${iRef('gross_profit')})/${sRef('wip')})`, null],
-      collection_days: [`IF(${iRef('total_rev')}=0,"—",${sRef('receivables')}/${iRef('total_rev')}*365)`, null],
+      wip_turnover: [`IF(${sRef('wip')}=0,"—",${iRef('purchases')}/${sRef('wip')})`,
+                     `IF(${sPrev('wip')}=0,"—",${iPrev('purchases')}/${sPrev('wip')})`],
+      collection_days: [`IF(${iRef('total_rev')}=0,"—",${sRef('receivables')}/${iRef('total_rev')}*365)`,
+                        `IF(${iPrev('total_rev')}=0,"—",${sPrev('receivables')}/${iPrev('total_rev')}*365)`],
       debt_to_assets: [`IF(${sRef('total_assets')}=0,"—",${sRef('total_liab')}/${sRef('total_assets')})`,
                        `IF(${sPrev('total_assets')}=0,"—",${sPrev('total_liab')}/${sPrev('total_assets')})`],
       debt_to_equity: [`IF(${sRef('total_eq')}=0,"—",${sRef('total_liab')}/${sRef('total_eq')})`,
@@ -599,10 +647,14 @@ function buildWorkbook(state, ExcelJS) {
                           `IF(${sPrev('total_eq')}=0,"—",${sPrev('total_assets')}/${sPrev('total_eq')})`],
       lt_debt_to_equity: [bsCell.loans_lt ? `IF(${sRef('total_eq')}=0,"—",${sRef('loans_lt')}/${sRef('total_eq')})` : null,
                           bsCell.loans_lt ? `IF(${sPrev('total_eq')}=0,"—",${sPrev('loans_lt')}/${sPrev('total_eq')})` : null],
-      gross_margin: [`IF(${iRef('total_rev')}=0,"—",${iRef('gross_profit')}/${iRef('total_rev')})`, null],
-      net_margin: [`IF(${iRef('total_rev')}=0,"—",${iRef('net_profit')}/${iRef('total_rev')})`, null],
-      roe: [`IF(${sRef('total_eq')}=0,"—",${iRef('net_profit')}/${sRef('total_eq')})`, null],
-      expense_ratio: [`IF(${iRef('total_rev')}=0,"—",(${iRef('total_rev')}-${iRef('gross_profit')})/${iRef('total_rev')})`, null],
+      gross_margin: [`IF(${iRef('total_rev')}=0,"—",${iRef('gross_profit')}/${iRef('total_rev')})`,
+                     `IF(${iPrev('total_rev')}=0,"—",${iPrev('gross_profit')}/${iPrev('total_rev')})`],
+      net_margin: [`IF(${iRef('total_rev')}=0,"—",${iRef('net_profit')}/${iRef('total_rev')})`,
+                   `IF(${iPrev('total_rev')}=0,"—",${iPrev('net_profit')}/${iPrev('total_rev')})`],
+      roe: [`IF(${sRef('total_eq')}=0,"—",${iRef('net_profit')}/${sRef('total_eq')})`,
+            `IF(${sPrev('total_eq')}=0,"—",${iPrev('net_profit')}/${sPrev('total_eq')})`],
+      expense_ratio: [`IF(${iRef('total_rev')}=0,"—",${iRef('total_expenses')}/${iRef('total_rev')})`,
+                      `IF(${iPrev('total_rev')}=0,"—",${iPrev('total_expenses')}/${iPrev('total_rev')})`],
     };
     const DIRS = Object.fromEntries(ratioDefs.map(d => [d.key, d.dir]));
     const ST = { ok: isAr ? 'سليم' : 'OK', watch: isAr ? 'متابعة' : 'Watch', issue: isAr ? 'مشكلة' : 'Issue', na: '—' };
@@ -610,120 +662,126 @@ function buildWorkbook(state, ExcelJS) {
     let lastSection = null;
     for (const row of state.ratios) {
       if (row.sectionAr && row.sectionAr !== lastSection) {
-        sectionTitleRow(wsR, rr, isAr ? row.sectionAr : row.sectionEn, 6); rr++;
+        sectionTitleRow(wsR, rr, isAr ? row.sectionAr : row.sectionEn, 7); rr++;
         lastSection = row.sectionAr;
       }
       wsR.getCell(rr, 1).value = isAr ? row.ar : row.en;
       wsR.getCell(rr, 2).value = isAr ? row.formulaAr : row.formulaEn;
       const f = F[row.key];
-      wsR.getCell(rr, 3).value = f && f[0] ? { formula: f[0] } : (Number.isFinite(row.actual) ? row.actual : '—');
-      wsR.getCell(rr, 4).value = f && f[1] ? { formula: f[1] } : (Number.isFinite(row.previous) ? row.previous : '—');
-      wsR.getCell(rr, 5).value = { formula: `${N.settings}!B${benchRow[row.key]}` };
-      // status formula for current column
+      wsR.getCell(rr, 3).value = f && f[0] ? withResult({ formula: f[0] }, row.actual) : (Number.isFinite(row.actual) ? row.actual : '—');
+      wsR.getCell(rr, 4).value = f && f[1] ? withResult({ formula: f[1] }, row.previous) : (Number.isFinite(row.previous) ? row.previous : '—');
+      wsR.getCell(rr, 5).value = withResult({ formula: `${N.settings}!B${benchRow[row.key]}` }, row.benchmark);
       if (f && f[0]) {
         const dRef = `E${rr}`;
-        wsR.getCell(rr, 6).value = DIRS[row.key] === 'up'
-          ? { formula: `IF(${N.settings}!B${tbBalRowActual}="FALSE","${ST.na}",IF(NOT(ISNUMBER(C${rr})),"${ST.na}",IF(C${rr}>=${dRef},"${ST.ok}",IF(C${rr}>=${dRef}*0.8,"${ST.watch}","${ST.issue}"))))` }
-          : { formula: `IF(${N.settings}!B${tbBalRowActual}="FALSE","${ST.na}",IF(NOT(ISNUMBER(C${rr})),"${ST.na}",IF(C${rr}<=${dRef},"${ST.ok}",IF(C${rr}<=${dRef}*1.2,"${ST.watch}","${ST.issue}"))))` };
+        const statusFx = DIRS[row.key] === 'up'
+          ? `IF(${N.settings}!B${tbBalRowActual}="FALSE","${ST.na}",IF(NOT(ISNUMBER(C${rr})),"${ST.na}",IF(C${rr}>=${dRef},"${ST.ok}",IF(C${rr}>=${dRef}*0.8,"${ST.watch}","${ST.issue}"))))`
+          : `IF(${N.settings}!B${tbBalRowActual}="FALSE","${ST.na}",IF(NOT(ISNUMBER(C${rr})),"${ST.na}",IF(C${rr}<=${dRef},"${ST.ok}",IF(C${rr}<=${dRef}*1.2,"${ST.watch}","${ST.issue}"))))`;
+        wsR.getCell(rr, 6).value = { formula: statusFx, result: ST[row.status] ?? ST.na };
       } else {
         wsR.getCell(rr, 6).value = ST[row.status] ?? ST.na;
       }
-      for (const c of [3, 4]) wsR.getCell(rr, c).numFmt = row.fmt === 'pct' ? '0.0%' : row.fmt === 'days' ? '#,##0' : '0.00';
+      wsR.getCell(rr, 7).value = isAr ? `${row.issueAr || ''} — ${row.solAr || ''}` : `${row.issueEn || ''} — ${row.solEn || ''}`;
+      for (const c of [3, 4, 5]) wsR.getCell(rr, c).numFmt = row.fmt === 'pct' ? '0.0%' : row.fmt === 'days' ? '#,##0' : '0.00"x"';
       wsR.getCell(rr, 1).alignment = alignText();
-      const fillFor = row.status === 'ok' ? 'FFE2F2E2' : row.status === 'watch' ? 'FFFDF1D8' : row.status === 'issue' ? 'FFFBE4E2' : null;
-      if (fillFor) wsR.getCell(rr, 6).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fillFor } };
+      wsR.getCell(rr, 7).alignment = alignText();
+      wsR.getCell(rr, 6).alignment = alignCenter();
+      const fillFor = row.status === 'ok' ? 'FFDCFCE7' : row.status === 'watch' ? 'FFFEF3C7' : row.status === 'issue' ? 'FFFEE2E2' : null;
+      const fontFor = row.status === 'ok' ? 'FF166534' : row.status === 'watch' ? 'FF92400E' : row.status === 'issue' ? 'FF991B1B' : 'FF0F172A';
+      if (fillFor) {
+        wsR.getCell(rr, 6).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fillFor } };
+        wsR.getCell(rr, 6).font = { bold: true, color: { argb: fontFor } };
+      }
       rr++;
     }
-    polishTable(wsR, 5, rr - 1, 6);
-    footerNote(wsR, rr + 1, 6, isAr
-      ? 'ملخص: النسب وفق أقسام v8 (السيولة، النشاط، الرفع البنكي، الربحية) — مقارنة بالفترة السابقة ومعايير البنك.'
-      : 'Summary: ratios per v8 sections (liquidity, activity, bank leverage, profitability) — compared to the previous period and bank benchmarks.');
+    polishTable(wsR, 5, rr - 1, 7);
     wsR.pageSetup.orientation = 'landscape';
     setupPrint(wsR, true);
   }
 
-  // ================= Sheets: مقارنة المركز المالي + مقارنة الإيرادات =================
-  const hasComparison = Boolean(state.yoy && state.yoy.length && prevTb !== undefined);
+  // ================= 9. مقارنة المركز المالي (Position Comparison + Chart) =================
+  let pcEndRow = 5;
   {
     const wsPC = wb.addWorksheet(N.pc);
+    wsPC.views = [{ rightToLeft: isAr, showGridLines: false }];
     addHeader(wsPC, isAr ? 'مقارنة بنود المركز المالي الرئيسية' : 'Key Position Lines Comparison', 'E', `${N.settings}!B${COMPANY_ROW}`);
-    wsPC.getRow(4).values = [isAr ? 'البند' : 'Line', isAr ? 'الحالي' : 'Current', isAr ? 'السابق' : 'Previous', isAr ? 'التغير' : 'Variance', '%'];
+    wsPC.getRow(4).values = isAr ? ['البند', 'الحالي', 'السابق', 'قيمة التغير', 'نسبة التغير'] : ['Line', 'Current', 'Previous', 'Variance', '%'];
     styleHeaderRow(wsPC, 4, 5);
-    wsPC.getColumn(1).width = 40; wsPC.getColumn(2).width = 18; wsPC.getColumn(3).width = 18;
-    wsPC.getColumn(4).width = 18; wsPC.getColumn(5).width = 10;
+    wsPC.getColumn(1).width = 42; wsPC.getColumn(2).width = 20; wsPC.getColumn(3).width = 20;
+    wsPC.getColumn(4).width = 20; wsPC.getColumn(5).width = 14;
     const BSNAME = N.bs;
     let pcr = 5;
     for (const line of P.lines.filter(l => l.section !== 'equity')) {
       const cell = bsCell[line.key];
       wsPC.getCell(pcr, 1).value = isAr ? line.ar : line.en;
-      wsPC.getCell(pcr, 2).value = cell ? { formula: `${BSNAME}!${cell.cur}` } : line.cur;
-      wsPC.getCell(pcr, 3).value = cell ? { formula: `${BSNAME}!${cell.prev}` } : line.prev;
-      wsPC.getCell(pcr, 4).value = { formula: `B${pcr}-C${pcr}` };
-      wsPC.getCell(pcr, 5).value = { formula: `IF(C${pcr}=0,"n/m",(B${pcr}-C${pcr})/ABS(C${pcr}))` };
+      wsPC.getCell(pcr, 2).value = cell ? withResult({ formula: `${BSNAME}!${cell.cur}` }, line.cur) : line.cur;
+      wsPC.getCell(pcr, 3).value = cell ? withResult({ formula: `${BSNAME}!${cell.prev}` }, line.prev) : line.prev;
+      wsPC.getCell(pcr, 4).value = withResult({ formula: `B${pcr}-C${pcr}` }, (line.cur || 0) - (line.prev || 0));
+      wsPC.getCell(pcr, 5).value = { formula: `IF(C${pcr}=0,"—",(B${pcr}-C${pcr})/ABS(C${pcr}))` };
       wsPC.getCell(pcr, 5).numFmt = '0.0%;@';
       for (let c = 2; c <= 4; c++) wsPC.getCell(pcr, c).numFmt = moneyFmt;
       wsPC.getCell(pcr, 1).alignment = alignText();
+      wsPC.getCell(pcr, 5).alignment = alignCenter();
       pcr++;
     }
-    polishTable(wsPC, 5, pcr - 1, 5);
-    footerNote(wsPC, pcr + 1, 5, isAr
-      ? 'ملخص: مقارنة بنود المركز المالي الرئيسية بين الفترتين — الحالي مقابل السابق مع نسبة التغير.'
-      : 'Summary: key position lines compared across periods — current vs previous with variance percentage.');
+    pcEndRow = pcr - 1;
+    polishTable(wsPC, 5, pcEndRow, 5);
     setupPrint(wsPC);
   }
+
+  // ================= 10. مقارنة الإيرادات والمصاريف (Revenue & Expenses Comparison + Charts) =================
+  let icEndRow = 5;
   {
     const wsIC = wb.addWorksheet(N.ic);
-    addHeader(wsIC, isAr ? 'مقارنة الإيرادات والتكاليف والمصاريف' : 'Revenue, Costs & Expenses Comparison', 'E', `${N.settings}!B${COMPANY_ROW}`);
-    wsIC.getRow(4).values = [isAr ? 'البند' : 'Line', isAr ? 'الحالي' : 'Current', isAr ? 'السابق' : 'Previous', isAr ? 'التغير' : 'Variance', '%'];
+    wsIC.views = [{ rightToLeft: isAr, showGridLines: false }];
+    addHeader(wsIC, isAr ? 'مقارنة الإيرادات والتكاليف والمصاريف الخمسة' : 'Revenue, Costs & Expenses Comparison', 'E', `${N.settings}!B${COMPANY_ROW}`);
+    wsIC.getRow(4).values = isAr ? ['البند', 'الحالي', 'السابق', 'قيمة التغير', 'نسبة التغير'] : ['Line', 'Current', 'Previous', 'Variance', '%'];
     styleHeaderRow(wsIC, 4, 5);
-    wsIC.getColumn(1).width = 40; wsIC.getColumn(2).width = 18; wsIC.getColumn(3).width = 18;
-    wsIC.getColumn(4).width = 18; wsIC.getColumn(5).width = 10;
+    wsIC.getColumn(1).width = 42; wsIC.getColumn(2).width = 20; wsIC.getColumn(3).width = 20;
+    wsIC.getColumn(4).width = 20; wsIC.getColumn(5).width = 14;
     const ISNAME = N.is;
     let icr = 5;
-    const icRow = (label, curF, curV, prevF, prevV) => {
+    const icRow = (label, curF, curV, prevF, prevV, bold = false) => {
       wsIC.getCell(icr, 1).value = label;
       wsIC.getCell(icr, 2).value = withResult({ formula: curF }, curV);
       wsIC.getCell(icr, 3).value = withResult({ formula: prevF }, prevV);
-      wsIC.getCell(icr, 4).value = { formula: `B${icr}-C${icr}` };
-      wsIC.getCell(icr, 5).value = { formula: `IF(C${icr}=0,"n/m",(B${icr}-C${icr})/ABS(C${icr}))` };
+      wsIC.getCell(icr, 4).value = withResult({ formula: `B${icr}-C${icr}` }, (curV || 0) - (prevV || 0));
+      wsIC.getCell(icr, 5).value = { formula: `IF(C${icr}=0,"—",(B${icr}-C${icr})/ABS(C${icr}))` };
       wsIC.getCell(icr, 5).numFmt = '0.0%;@';
       for (let c = 2; c <= 4; c++) wsIC.getCell(icr, c).numFmt = moneyFmt;
       wsIC.getCell(icr, 1).alignment = alignText();
+      wsIC.getCell(icr, 5).alignment = alignCenter();
+      if (bold) styleTotals(wsIC, icr, 5, false);
       icr++;
-    };
-    const prevByKey = key => {
-      const l = INC.lines.find(x => x.key === key);
-      return l ? (l.prev ?? 0) : 0;
     };
     for (const key of ['revenue', 'rent_rev']) {
       const l = INC.lines.find(x => x.key === key);
       if (l) icRow(isAr ? l.ar : l.en, `${ISNAME}!${isCell[key].cur}`, l.cur, `${ISNAME}!${isCell[key].prev}`, l.prev);
     }
-    icRow(isAr ? 'إجمالي الإيرادات' : 'Total revenue', `${ISNAME}!${isCell.total_rev.cur}`, INC.revenue, `${ISNAME}!${isCell.total_rev_prev.cur}`, INC.revenuePrev);
+    icRow(isAr ? 'إجمالي الإيرادات' : 'Total revenue', `${ISNAME}!${isCell.total_rev.cur}`, INC.revenue, `${ISNAME}!${isCell.total_rev.prev}`, INC.revenuePrev, true);
     icRow(isAr ? 'تكلفة النشاط والمشتريات' : 'Cost of activity and purchases', `${ISNAME}!${isCell.purchases.cur}`, INC.purchases, `${ISNAME}!${isCell.purchases.prev}`, INC.prev.purchases);
     icRow(isAr ? 'مصاريف التشغيل' : 'Operating expenses', `${ISNAME}!${isCell.op_exp.cur}`, INC.opExpenses, `${ISNAME}!${isCell.op_exp.prev}`, INC.prev.opExpenses);
-    icRow(isAr ? 'مجمل الربح' : 'Gross profit', `${ISNAME}!${isCell.gross_profit.cur}`, INC.grossProfit, `C5-C6-C7`, INC.prevGrossProfit);
+    icRow(isAr ? 'مجمل الربح' : 'Gross profit', `${ISNAME}!${isCell.gross_profit.cur}`, INC.grossProfit, `${ISNAME}!${isCell.gross_profit.prev}`, INC.prevGrossProfit, true);
     icRow(isAr ? 'مصاريف إدارية وعمومية' : 'Administrative & general expenses', `${ISNAME}!${isCell.admin_exp.cur}`, INC.adminExpenses, `${ISNAME}!${isCell.admin_exp.prev}`, INC.prev.adminExpenses);
     icRow(isAr ? 'مصاريف دعاية وإعلان' : 'Advertising and publicity expenses', `${ISNAME}!${isCell.advertising.cur}`, INC.advertising, `${ISNAME}!${isCell.advertising.prev}`, INC.prev.advertising);
     icRow(isAr ? 'مصاريف تمويل' : 'Financing expenses', `${ISNAME}!${isCell.financing.cur}`, INC.financing, `${ISNAME}!${isCell.financing.prev}`, INC.prev.financing);
-    icRow(isAr ? 'صافي ربح الفترة' : 'Net profit for the period', `${ISNAME}!${isCell.net_profit.cur}`, INC.netProfit, `C8-C9-C10-C11`, INC.prevNetProfit);
-    polishTable(wsIC, 5, icr - 1, 5);
-    footerNote(wsIC, icr + 1, 5, isAr
-      ? 'ملخص: مقارنة الإيرادات والتكاليف والمصاريف الخمسة بين الفترتين — تُملأ قيم الفترة السابقة عند اختيار ميزان ثانٍ للمقارنة.'
-      : 'Summary: revenue, costs and the five expense lines compared across periods — previous values populate when a second Trial Balance is selected.');
+    icRow(isAr ? 'صافي ربح الفترة' : 'Net profit for the period', `${ISNAME}!${isCell.net_profit.cur}`, INC.netProfit, `${ISNAME}!${isCell.net_profit.prev}`, INC.prevNetProfit, true);
+    icEndRow = icr - 1;
+    polishTable(wsIC, 5, icEndRow, 5);
     setupPrint(wsIC);
   }
 
-  // ================= Sheet: الإيضاحات (21 Notes) =================
+  // ================= 11. الإيضاحات (21 Notes + FA Roll-Forward Schedule) =================
   {
     const wsN = wb.addWorksheet(N.notes);
-    addHeader(wsN, isAr ? 'الإيضاحات المتممة للقوائم المالية' : 'Notes to the Financial Statements', 'C', `${N.settings}!B${COMPANY_ROW}`);
+    wsN.views = [{ rightToLeft: isAr, showGridLines: false }];
+    addHeader(wsN, isAr ? 'الإيضاحات المتممة للقوائم المالية' : 'Notes to the Financial Statements', 'D', `${N.settings}!B${COMPANY_ROW}`);
     const notes = state.notes
       || ((typeof buildNotes !== 'undefined' ? buildNotes : require('./notes.js').buildNotes)(state.statements, tb, isAr ? 'ar' : 'en'));
     let nr = 5;
     for (const note of notes) {
       wsN.getCell(nr, 1).value = isAr ? note.ar : note.en;
       wsN.getCell(nr, 1).font = { bold: true, size: 11, color: { argb: C_COBALT } };
+      wsN.getCell(nr, 1).alignment = alignText();
       nr++;
       if (note.schedule) {
         const sched = note.schedule;
@@ -737,143 +795,420 @@ function buildWorkbook(state, ExcelJS) {
         nr++;
         for (const row2 of [...sched.rows, sched.total]) {
           wsN.getCell(nr, 1).value = isAr ? row2.cls.ar : row2.cls.en;
+          wsN.getCell(nr, 1).alignment = alignText();
           const vals = [row2.openingCost, row2.additions, row2.disposals, row2.closingCost,
             row2.openingDep, row2.periodDepreciation, row2.depDisposals, row2.closingDep, row2.netBookValue];
           vals.forEach((v, i) => {
             wsN.getCell(nr, i + 2).value = v;
             wsN.getCell(nr, i + 2).numFmt = moneyFmt;
           });
-          if (row2.cls.key === 'total') wsN.getRow(nr).font = { bold: true };
+          if (row2.cls.key === 'total') styleTotals(wsN, nr, 10, true);
           nr++;
         }
       } else if (note.breakdown) {
         for (const b of note.breakdown) {
           wsN.getCell(nr, 1).value = isAr ? b.ar : b.en;
           wsN.getCell(nr, 2).value = b.cur;
+          wsN.getCell(nr, 3).value = b.prev || 0;
           wsN.getCell(nr, 2).numFmt = moneyFmt;
+          wsN.getCell(nr, 3).numFmt = moneyFmt;
+          wsN.getCell(nr, 1).alignment = alignText();
           nr++;
         }
         wsN.getCell(nr, 1).value = isAr ? 'الإجمالي' : 'Total';
         wsN.getCell(nr, 2).value = note.current;
+        wsN.getCell(nr, 3).value = note.previous || 0;
         wsN.getCell(nr, 2).numFmt = moneyFmt;
-        wsN.getRow(nr).font = { bold: true };
+        wsN.getCell(nr, 3).numFmt = moneyFmt;
+        styleTotals(wsN, nr, 3, false);
         nr++;
       } else if (note.items && note.items.length) {
-        for (const item of note.items.slice(0, 80)) {
+        for (const item of note.items.slice(0, 120)) {
           wsN.getCell(nr, 1).value = item.code;
           wsN.getCell(nr, 2).value = item.name;
-          wsN.getCell(nr, 3).value = item.balance;
+          wsN.getCell(nr, 3).value = item.prev || 0;
+          wsN.getCell(nr, 4).value = item.balance;
           wsN.getCell(nr, 3).numFmt = moneyFmt;
+          wsN.getCell(nr, 4).numFmt = moneyFmt;
+          wsN.getCell(nr, 1).alignment = alignCenter();
+          wsN.getCell(nr, 2).alignment = alignText();
           nr++;
         }
         wsN.getCell(nr, 2).value = isAr ? 'الإجمالي' : 'Total';
-        wsN.getCell(nr, 3).value = note.current;
+        wsN.getCell(nr, 3).value = note.previous || 0;
+        wsN.getCell(nr, 4).value = note.current;
         wsN.getCell(nr, 3).numFmt = moneyFmt;
-        wsN.getRow(nr).font = { bold: true };
+        wsN.getCell(nr, 4).numFmt = moneyFmt;
+        styleTotals(wsN, nr, 4, false);
         nr++;
       }
-      nr++; // blank separator
+      nr++;
     }
-    wsN.getColumn(1).width = 18; wsN.getColumn(2).width = 42; wsN.getColumn(3).width = 18;
-    footerNote(wsN, nr + 1, 3, isAr
-      ? 'ملخص: 21 إيضاحاً مطابقاً 1-to-1 لبنود المركز المالي وقائمة الدخل — يشمل إيضاح (5) لجدول حركة الأصول الثابتة ومجمع الإهلاك.'
-      : 'Summary: 21 notes matching 1-to-1 the position statement and income statement lines — including Note (5) fixed-assets & accumulated-depreciation roll-forward.');
+    wsN.getColumn(1).width = 20; wsN.getColumn(2).width = 46; wsN.getColumn(3).width = 20; wsN.getColumn(4).width = 20;
     setupPrint(wsN);
   }
 
-  // ================= Sheet: الملخص التنفيذي (Executive Summary) =================
-  {
-    const wsD = wb.addWorksheet(N.exec);
-    wsD.views = [{ rightToLeft: isAr, showGridLines: false, zoomScale: 95 }];
-    wsD.getColumn(1).width = 4;
-    for (let c = 2; c <= 11; c++) wsD.getColumn(c).width = 15;
-    const BSNAME = N.bs;
-    const ISNAME = N.is;
+  // ================= 12. الملخص التنفيذي (Executive Summary + Chart Data Tables) =================
+  const wsD = wb.addWorksheet(N.exec);
+  wsD.views = [{ rightToLeft: isAr, showGridLines: false, zoomScale: 95 }];
+  wsD.getColumn(1).width = 4;
+  for (let c = 2; c <= 13; c++) wsD.getColumn(c).width = 14;
+  const BSNAME = N.bs;
+  const ISNAME = N.is;
 
-    wsD.mergeCells('B2:K4');
-    const banner = wsD.getCell('B2');
-    banner.value = { formula: `IF(${N.settings}!B${COMPANY_ROW}="","${isAr ? 'تقرير ميزان المالي' : 'MIZAN Financial Report'}",${N.settings}!B${COMPANY_ROW})` };
-    banner.font = { bold: true, size: 20, color: { argb: 'FFFFFFFF' } };
-    banner.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: C_CHARCOAL } };
-    banner.alignment = { horizontal: 'center', vertical: 'middle' };
-    wsD.mergeCells('B5:K5');
-    const sub = wsD.getCell('B5');
-    sub.value = (isAr ? 'الملخص التنفيذي' : 'Executive Summary') + ' — ' + (state.period || '');
-    sub.font = { size: 12, color: { argb: 'FFFFFFFF' } };
-    sub.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: C_COBALT } };
-    sub.alignment = { horizontal: 'center', vertical: 'middle' };
-    wsD.mergeCells('B6:K6');
-    const pill = wsD.getCell('B6');
-    pill.value = { formula: `IF(${N.settings}!B${tbBalRowActual}="TRUE","${isAr ? '✓ ميزان متوازن' : '✓ Trial balance balanced'}","${isAr ? '✗ غير متوازن' : '✗ Unbalanced'}")` };
-    pill.font = { bold: true, size: 11, color: { argb: tbBalanced ? 'FF0F766E' : 'FFDC2626' } };
-    pill.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: tbBalanced ? 'FFDCFCE7' : 'FFFEE2E2' } };
-    pill.alignment = { horizontal: 'center', vertical: 'middle' };
+  wsD.mergeCells('B2:M4');
+  const banner = wsD.getCell('B2');
+  banner.value = { formula: `IF(${N.settings}!B${COMPANY_ROW}="","${isAr ? 'التقرير المالي التنفيذي المعتمد' : 'MIZAN Financial Report'}",${N.settings}!B${COMPANY_ROW})` };
+  banner.font = { bold: true, size: 19, color: { argb: 'FFFFFFFF' } };
+  banner.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: C_CHARCOAL } };
+  banner.alignment = { horizontal: 'center', vertical: 'middle' };
 
-    // 8 KPI cards (2 rows × 4): B-C, E-F, H-I, K-L pattern → we use 4 columns of 2
-    const kpis = [
-      { label: isAr ? 'إجمالي الأصول' : 'Total assets', f: `${BSNAME}!${bsCell.total_assets.cur}`, fmt: moneyFmt },
-      { label: isAr ? 'إجمالي الالتزامات' : 'Total liabilities', f: `${BSNAME}!${bsCell.total_liab.cur}`, fmt: moneyFmt },
-      { label: isAr ? 'إجمالي حقوق الملكية' : 'Total equity', f: `${BSNAME}!${bsCell.total_eq.cur}`, fmt: moneyFmt },
-      { label: isAr ? 'نسبة التداول' : 'Current ratio', f: `${BSNAME}!${bsCell.total_ca.cur}/${BSNAME}!${bsCell.total_cl.cur}`, fmt: '0.00' },
-      { label: isAr ? 'إجمالي الإيرادات' : 'Total revenue', f: `${ISNAME}!${isCell.total_rev.cur}`, fmt: moneyFmt },
-      { label: isAr ? 'إجمالي التكاليف والمصروفات' : 'Total costs & expenses', f: `(${ISNAME}!${isCell.total_rev.cur}-${ISNAME}!${isCell.gross_profit.cur})`, fmt: moneyFmt },
-      { label: isAr ? 'مجمل الربح' : 'Gross profit', f: `${ISNAME}!${isCell.gross_profit.cur}`, fmt: moneyFmt },
-      { label: isAr ? 'صافي ربح الفترة' : 'Net profit', f: `${ISNAME}!${isCell.net_profit.cur}`, fmt: moneyFmt },
-    ];
-    const cardFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
-    const cardBorder = { style: 'thin', color: { argb: 'FFCBD5E1' } };
-    const starts = ['B', 'E', 'H', 'K'];
-    kpis.forEach((kp, i) => {
-      const rowBase = i < 4 ? 8 : 13;
-      const col = starts[i % 4];
-      const next = String.fromCharCode(col.charCodeAt(0) + 1);
-      wsD.mergeCells(col + (rowBase + 1) + ':' + next + (rowBase + 1));
-      wsD.mergeCells(col + (rowBase + 2) + ':' + next + (rowBase + 2));
-      const labelCell = wsD.getCell(col + (rowBase + 1));
-      labelCell.value = kp.label;
-      labelCell.font = { size: 9, color: { argb: 'FF64748B' }, bold: true };
-      labelCell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
-      const valueCell = wsD.getCell(col + (rowBase + 2));
-      valueCell.value = { formula: kp.f };
-      valueCell.numFmt = kp.fmt;
-      valueCell.font = { bold: true, size: 15, color: { argb: C_COBALT } };
-      valueCell.alignment = { horizontal: 'center', vertical: 'middle' };
-      for (const cc of [col, next]) {
-        for (const rw of [rowBase + 1, rowBase + 2]) {
-          wsD.getCell(cc + rw).fill = cardFill;
-          wsD.getCell(cc + rw).border = { top: cardBorder, left: cardBorder, right: cardBorder, bottom: cardBorder };
-        }
-      }
-    });
-    wsD.getRow(9).height = 18; wsD.getRow(10).height = 28;
-    wsD.getRow(14).height = 18; wsD.getRow(15).height = 28;
-    wsD.pageSetup = { orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
+  wsD.mergeCells('B5:M5');
+  const sub = wsD.getCell('B5');
+  sub.value = (isAr ? 'التقرير المالي التنفيذي المعتمد' : 'Executive Summary') + (state.period ? ' — ' + state.period : '');
+  sub.font = { size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+  sub.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: C_COBALT } };
+  sub.alignment = { horizontal: 'center', vertical: 'middle' };
+
+  wsD.mergeCells('B6:M6');
+  const pill = wsD.getCell('B6');
+  pill.value = { formula: `IF(${N.settings}!B${tbBalRowActual}="TRUE","${isAr ? '✓ ميزان المراجعة متوازن' : '✓ Trial balance balanced'}","${isAr ? '✗ غير متوازن' : '✗ Unbalanced'}")` };
+  pill.font = { bold: true, size: 10.5, color: { argb: tbBalanced ? 'FF166534' : 'FF991B1B' } };
+  pill.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: tbBalanced ? 'FFDCFCE7' : 'FFFEE2E2' } };
+  pill.alignment = { horizontal: 'center', vertical: 'middle' };
+
+  const kpis = [
+    { label: isAr ? 'إجمالي الأصول' : 'Total assets', f: `${BSNAME}!${bsCell.total_assets.cur}`, v: P.totalAssets, fmt: moneyFmt, accent: C_COBALT },
+    { label: isAr ? 'إجمالي الالتزامات' : 'Total liabilities', f: `${BSNAME}!${bsCell.total_liab.cur}`, v: P.totalLiabilities, fmt: moneyFmt, accent: C_CORAL },
+    { label: isAr ? 'إجمالي حقوق الملكية' : 'Total equity', f: `${BSNAME}!${bsCell.total_eq.cur}`, v: P.totalEquity, fmt: moneyFmt, accent: C_CHARCOAL },
+    { label: isAr ? 'نسبة التداول' : 'Current ratio', f: `${BSNAME}!${bsCell.total_ca.cur}/${BSNAME}!${bsCell.total_cl.cur}`, v: P.sections.currentLiabilities.current ? P.sections.currentAssets.current / P.sections.currentLiabilities.current : 0, fmt: '0.00"x"', accent: 'FF166534' },
+    { label: isAr ? 'إجمالي الإيرادات' : 'Total revenue', f: `${ISNAME}!${isCell.total_rev.cur}`, v: INC.revenue, fmt: moneyFmt, accent: 'FF1D4ED8' },
+    { label: isAr ? 'إجمالي التكاليف والمصروفات' : 'Total costs & expenses', f: `${ISNAME}!${isCell.total_expenses.cur}`, v: INC.totalUses, fmt: moneyFmt, accent: C_CORAL },
+    { label: isAr ? 'مجمل الربح' : 'Gross profit', f: `${ISNAME}!${isCell.gross_profit.cur}`, v: INC.grossProfit, fmt: moneyFmt, accent: C_COBALT },
+    { label: isAr ? 'صافي ربح الفترة' : 'Net profit', f: `${ISNAME}!${isCell.net_profit.cur}`, v: INC.netProfit, fmt: moneyFmt, accent: 'FF166534' },
+  ];
+  const cardFill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+  const cardBorder = { style: 'thin', color: { argb: 'FFCBD5E1' } };
+  const starts = ['B', 'E', 'H', 'K'];
+  kpis.forEach((kp, i) => {
+    const rowBase = i < 4 ? 8 : 13;
+    const col = starts[i % 4];
+    const next = String.fromCharCode(col.charCodeAt(0) + 2);
+    wsD.mergeCells(col + (rowBase + 1) + ':' + next + (rowBase + 1));
+    wsD.mergeCells(col + (rowBase + 2) + ':' + next + (rowBase + 2));
+    const labelCell = wsD.getCell(col + (rowBase + 1));
+    labelCell.value = kp.label;
+    labelCell.font = { size: 9.5, color: { argb: 'FF475569' }, bold: true };
+    labelCell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    const valueCell = wsD.getCell(col + (rowBase + 2));
+    valueCell.value = withResult({ formula: kp.f }, kp.v);
+    valueCell.numFmt = kp.fmt;
+    valueCell.font = { bold: true, size: 14, color: { argb: kp.accent } };
+    valueCell.alignment = { horizontal: 'center', vertical: 'middle' };
+    for (let cCode = col.charCodeAt(0); cCode <= next.charCodeAt(0); cCode++) {
+      const cc = String.fromCharCode(cCode);
+      wsD.getCell(cc + (rowBase + 1)).fill = cardFill;
+      wsD.getCell(cc + (rowBase + 1)).border = { top: cardBorder, left: cardBorder, right: cardBorder };
+      wsD.getCell(cc + (rowBase + 2)).fill = cardFill;
+      wsD.getCell(cc + (rowBase + 2)).border = { left: cardBorder, right: cardBorder, bottom: { style: 'medium', color: { argb: kp.accent } } };
+    }
+  });
+  wsD.getRow(9).height = 20; wsD.getRow(10).height = 28;
+  wsD.getRow(14).height = 20; wsD.getRow(15).height = 28;
+
+  // Chart data tables at Row 47 (Charts sit visually in Rows 17..45)
+  wsD.getCell('B47').value = isAr ? 'البند' : 'Asset';
+  wsD.getCell('C47').value = isAr ? 'القيمة' : 'Value';
+  const assetItems = P.lines.filter(l => ['inv_re', 'wip', 'related_dr', 'other_debit', 'banks', 'receivables', 'fixed_assets', 'inv_funds'].includes(l.key) && Math.abs(l.cur) > 0.01).slice(0, 6);
+  assetItems.forEach((l, idx) => {
+    const rr = 48 + idx;
+    wsD.getCell(rr, 2).value = isAr ? l.ar : l.en;
+    wsD.getCell(rr, 3).value = withResult({ formula: `${BSNAME}!${bsCell[l.key].cur}` }, Math.max(0, l.cur));
+    wsD.getCell(rr, 3).numFmt = moneyFmt;
+  });
+  const assetMaxRow = 47 + Math.max(1, assetItems.length);
+
+  wsD.getCell('E47').value = isAr ? 'البند' : 'Liability/Equity';
+  wsD.getCell('F47').value = isAr ? 'القيمة' : 'Value';
+  const leItems = [
+    ...P.lines.filter(l => ['loans_lt', 'related_cr', 'suppliers', 'overdraft', 'other_credit', 'emp_prov', 'inv_loss'].includes(l.key) && Math.abs(l.cur) > 0.01).slice(0, 4)
+      .map(l => ({ lbl: isAr ? l.ar : l.en, f: `${BSNAME}!${bsCell[l.key].cur}`, v: Math.max(0, l.cur) })),
+    { lbl: isAr ? 'إجمالي حقوق الملكية' : 'Total Equity', f: `${BSNAME}!${bsCell.total_eq.cur}`, v: Math.max(0, P.totalEquity) },
+  ];
+  leItems.forEach((it, idx) => {
+    const rr = 48 + idx;
+    wsD.getCell(rr, 5).value = it.lbl;
+    wsD.getCell(rr, 6).value = withResult({ formula: it.f }, it.v);
+    wsD.getCell(rr, 6).numFmt = moneyFmt;
+  });
+  const leMaxRow = 47 + Math.max(1, leItems.length);
+
+  wsD.getCell('H47').value = isAr ? 'البند' : 'Line';
+  wsD.getCell('I47').value = isAr ? 'الحالي' : 'Current';
+  wsD.getCell('J47').value = isAr ? 'السابق' : 'Previous';
+  const isChartRows = [
+    { lbl: isAr ? 'إجمالي الإيرادات' : 'Revenue', fC: `${ISNAME}!${isCell.total_rev.cur}`, vC: INC.revenue, fP: `${ISNAME}!${isCell.total_rev.prev}`, vP: INC.revenuePrev },
+    { lbl: isAr ? 'تكلفة النشاط' : 'COGS', fC: `${ISNAME}!${isCell.purchases.cur}`, vC: INC.purchases, fP: `${ISNAME}!${isCell.purchases.prev}`, vP: INC.prev.purchases },
+    { lbl: isAr ? 'مصاريف التشغيل' : 'Operating', fC: `${ISNAME}!${isCell.op_exp.cur}`, vC: INC.opExpenses, fP: `${ISNAME}!${isCell.op_exp.prev}`, vP: INC.prev.opExpenses },
+    { lbl: isAr ? 'مصاريف إدارية' : 'Admin', fC: `${ISNAME}!${isCell.admin_exp.cur}`, vC: INC.adminExpenses, fP: `${ISNAME}!${isCell.admin_exp.prev}`, vP: INC.prev.adminExpenses },
+    { lbl: isAr ? 'صافي الربح' : 'Net Profit', fC: `${ISNAME}!${isCell.net_profit.cur}`, vC: INC.netProfit, fP: `${ISNAME}!${isCell.net_profit.prev}`, vP: INC.prevNetProfit },
+  ];
+  isChartRows.forEach((it, idx) => {
+    const rr = 48 + idx;
+    wsD.getCell(rr, 8).value = it.lbl;
+    wsD.getCell(rr, 9).value = withResult({ formula: it.fC }, it.vC);
+    wsD.getCell(rr, 10).value = withResult({ formula: it.fP }, it.vP);
+    wsD.getCell(rr, 9).numFmt = moneyFmt;
+    wsD.getCell(rr, 10).numFmt = moneyFmt;
+  });
+  const isMaxRow = 47 + isChartRows.length;
+
+  wsD.getCell('L47').value = isAr ? 'المؤشر' : 'Ratio';
+  wsD.getCell('M47').value = isAr ? 'الشركة' : 'Actual';
+  wsD.getCell('N47').value = isAr ? 'المعيار' : 'Benchmark';
+  const validRatios = (state.ratios || []).filter(r => r.actual !== null && Number.isFinite(r.actual) && r.benchmark > 0).slice(0, 6);
+  validRatios.forEach((rt, idx) => {
+    const rr = 48 + idx;
+    const normAct = Math.min(2.5, Math.max(0, rt.actual / rt.benchmark));
+    wsD.getCell(rr, 12).value = isAr ? rt.ar : rt.en;
+    wsD.getCell(rr, 13).value = Number(normAct.toFixed(3));
+    wsD.getCell(rr, 14).value = 1.0;
+    wsD.getCell(rr, 13).numFmt = '0%';
+    wsD.getCell(rr, 14).numFmt = '0%';
+  });
+  const ratMaxRow = 47 + Math.max(1, validRatios.length);
+
+  for (const [c1, c2] of [[2, 3], [5, 6], [8, 10], [12, 14]]) {
+    for (let cc = c1; cc <= c2; cc++) {
+      const hCell = wsD.getCell(47, cc);
+      hCell.font = { bold: true, size: 10, color: { argb: 'FFFFFFFF' } };
+      hCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: C_COBALT } };
+      hCell.alignment = alignCenter();
+    }
   }
+  wsD.pageSetup = { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 };
 
-  // ---- final sheet order (v8: executive first, data last) ----
   const ORDER = [
-    isAr ? 'الملخص التنفيذي' : 'Executive Summary',
-    N.bs,
-    N.is,
-    isAr ? 'التغيرات في حقوق الملكية' : 'Changes in Equity',
-    isAr ? 'التدفقات النقدية' : 'Cash Flows',
-    isAr ? 'النسب المالية' : 'Ratios',
-    isAr ? 'مقارنة المركز المالي' : 'Position Comparison',
-    isAr ? 'مقارنة الإيرادات والمصاريف' : 'Revenue & Expenses Comparison',
-    isAr ? 'الإيضاحات' : 'Notes',
-    N.tb,
-    isAr ? 'الميزان السابق' : 'Previous TB',
-    isAr ? 'المعايير والإعدادات' : 'Settings',
+    N.exec, N.bs, N.is, N.eq, N.cf, N.ratios, N.pc, N.ic, N.notes, N.tb, N.prevTb, N.settings,
   ];
   ORDER.forEach((name, i) => {
     const ws = wb.getWorksheet(name);
     if (ws) ws.orderNo = i + 1;
   });
 
-  return { wb, structure: { totalsRow, bsCell, isCell, benchRow, tbBalanced, yoyRow, companyRow: COMPANY_ROW } };
+  const chartMeta = {
+    isAr,
+    chartMode: state.chartType || 'bar',
+    execSheetName: N.exec,
+    pcSheetName: N.pc,
+    icSheetName: N.ic,
+    assetMaxRow,
+    leMaxRow,
+    isMaxRow,
+    ratMaxRow,
+    pcEndRow,
+    icEndRow,
+  };
+
+  return { wb, structure: { totalsRow, bsCell, isCell, benchRow, tbBalanced, yoyRow, companyRow: COMPANY_ROW }, chartMeta };
 }
 
-// ---- formula audit (syntax guard + self-reference + SUM arity) ----
+// ============================================================================
+// OOXML NATIVE CHART INJECTOR (Injects Real Excel Charts into .xlsx ZIP)
+// Syncs with user's selected chart mode: bar | hbar | wave | donut | matrix
+// ============================================================================
+
+function xmlEsc(s) {
+  return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function buildDoughnutChartXml(title, seriesTitleRef, catRange, valRange, colors) {
+  const dPts = colors.map((hex, i) =>
+    `<c:dPt><c:idx val="${i}"/><c:spPr><a:solidFill><a:srgbClr val="${hex}"/></a:solidFill></c:spPr></c:dPt>`
+  ).join('');
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <c:style val="10"/>
+  <c:chart>
+    <c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1200" b="1"><a:solidFill><a:srgbClr val="1E3A8A"/></a:solidFill></a:defRPr></a:pPr><a:r><a:rPr lang="ar-SA" sz="1200" b="1"/><a:t>${xmlEsc(title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>
+    <c:plotArea>
+      <c:layout/>
+      <c:doughnutChart>
+        <c:varyColors val="1"/>
+        <c:ser>
+          <c:idx val="0"/><c:order val="0"/>
+          <c:tx><c:strRef><c:f>${xmlEsc(seriesTitleRef)}</c:f></c:strRef></c:tx>
+          ${dPts}
+          <c:cat><c:strRef><c:f>${xmlEsc(catRange)}</c:f></c:strRef></c:cat>
+          <c:val><c:numRef><c:f>${xmlEsc(valRange)}</c:f></c:numRef></c:val>
+        </c:ser>
+        <c:firstSliceAng val="0"/>
+        <c:holeSize val="52"/>
+      </c:doughnutChart>
+    </c:plotArea>
+    <c:legend><c:legendPos val="r"/><c:overlay val="0"/></c:legend>
+    <c:plotVisOnly val="1"/>
+  </c:chart>
+</c:chartSpace>`;
+}
+
+function buildSeriesChartXml(chartMode, title, catRange, seriesList, forceDir = null) {
+  const isArea = chartMode === 'wave';
+  const dir = forceDir || (chartMode === 'hbar' ? 'bar' : 'col');
+  const serXml = seriesList.map((s, idx) => `
+    <c:ser>
+      <c:idx val="${idx}"/><c:order val="${idx}"/>
+      <c:tx><c:strRef><c:f>${xmlEsc(s.titleRef)}</c:f></c:strRef></c:tx>
+      <c:spPr><a:solidFill><a:srgbClr val="${s.color}"/></a:solidFill><a:ln w="19050"><a:solidFill><a:srgbClr val="${s.color}"/></a:solidFill></a:ln></c:spPr>
+      <c:cat><c:strRef><c:f>${xmlEsc(catRange)}</c:f></c:strRef></c:cat>
+      <c:val><c:numRef><c:f>${xmlEsc(s.valRange)}</c:f></c:numRef></c:val>
+    </c:ser>`).join('');
+
+  const plotTag = isArea
+    ? `<c:areaChart><c:grouping val="standard"/>${serXml}<c:axId val="10"/><c:axId val="100"/></c:areaChart>`
+    : `<c:barChart><c:barDir val="${dir}"/><c:grouping val="clustered"/>${serXml}<c:gapWidth val="140"/><c:axId val="10"/><c:axId val="100"/></c:barChart>`;
+
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+  <c:style val="10"/>
+  <c:chart>
+    <c:title><c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="1200" b="1"><a:solidFill><a:srgbClr val="1E3A8A"/></a:solidFill></a:defRPr></a:pPr><a:r><a:rPr lang="ar-SA" sz="1200" b="1"/><a:t>${xmlEsc(title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>
+    <c:plotArea>
+      <c:layout/>
+      ${plotTag}
+      <c:catAx><c:axId val="10"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="b"/><c:crossAx val="100"/></c:catAx>
+      <c:valAx><c:axId val="100"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="l"/><c:majorGridlines/><c:crossAx val="10"/></c:valAx>
+    </c:plotArea>
+    <c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>
+    <c:plotVisOnly val="1"/>
+  </c:chart>
+</c:chartSpace>`;
+}
+
+function buildDrawingXml(anchors) {
+  const items = anchors.map((a, i) => `
+  <xdr:oneCellAnchor>
+    <xdr:from><xdr:col>${a.col}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${a.row}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>
+    <xdr:ext cx="${a.cx}" cy="${a.cy}"/>
+    <xdr:graphicFrame macro="">
+      <xdr:nvGraphicFramePr><xdr:cNvPr id="${i + 1}" name="Chart ${i + 1}"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>
+      <xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>
+      <a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId${i + 1}"/></a:graphicData></a:graphic>
+    </xdr:graphicFrame>
+    <xdr:clientData/>
+  </xdr:oneCellAnchor>`).join('');
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">${items}
+</xdr:wsDr>`;
+}
+
+function buildDrawingRelsXml(chartIndices) {
+  const rels = chartIndices.map((cIdx, i) =>
+    `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart${cIdx}.xml"/>`
+  ).join('');
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels}</Relationships>`;
+}
+
+async function injectChartsIntoBuffer(rawBuffer, wb, meta) {
+  const JSZipLib = (typeof window !== 'undefined' && window.JSZip)
+    ? window.JSZip
+    : (typeof require !== 'undefined' ? require('jszip') : null);
+  if (!JSZipLib) return rawBuffer;
+
+  const zip = await JSZipLib.loadAsync(rawBuffer);
+  const { isAr, chartMode, execSheetName, pcSheetName, icSheetName, assetMaxRow, leMaxRow, isMaxRow, ratMaxRow, pcEndRow, icEndRow } = meta;
+
+  const EX = `'${execSheetName}'`;
+  const PC = `'${pcSheetName}'`;
+  const IC = `'${icSheetName}'`;
+  const palette = ['1E3A8A', 'D95D39', '1E293B', '15803D', '3B82F6', '94A3B8'];
+
+  const charts = [
+    buildDoughnutChartXml(isAr ? 'توزيع هيكل الأصول' : 'Asset Structure', `${EX}!$C$47`, `${EX}!$B$48:$B$${assetMaxRow}`, `${EX}!$C$48:$C$${assetMaxRow}`, palette),
+    buildDoughnutChartXml(isAr ? 'توزيع هيكل الالتزامات وحقوق الملكية' : 'Liabilities & Equity Structure', `${EX}!$F$47`, `${EX}!$E$48:$E$${leMaxRow}`, `${EX}!$F$48:$F$${leMaxRow}`, palette),
+    buildSeriesChartXml(chartMode, isAr ? 'مقارنة الإيرادات والمصاريف والأرباح' : 'Revenue & Expenses Comparison', `${EX}!$H$48:$H$${isMaxRow}`, [
+      { titleRef: `${EX}!$I$47`, valRange: `${EX}!$I$48:$I$${isMaxRow}`, color: '1E3A8A' },
+      { titleRef: `${EX}!$J$47`, valRange: `${EX}!$J$48:$J$${isMaxRow}`, color: '94A3B8' },
+    ]),
+    buildSeriesChartXml(chartMode === 'donut' ? 'hbar' : chartMode, isAr ? 'مؤشرات الأداء والرافعة مقابل معيار البنك' : 'Ratios vs Bank Benchmark', `${EX}!$L$48:$L$${ratMaxRow}`, [
+      { titleRef: `${EX}!$M$47`, valRange: `${EX}!$M$48:$M$${ratMaxRow}`, color: '1E3A8A' },
+      { titleRef: `${EX}!$N$47`, valRange: `${EX}!$N$48:$N$${ratMaxRow}`, color: 'D95D39' },
+    ], chartMode === 'bar' ? 'bar' : null),
+    buildSeriesChartXml(chartMode === 'donut' ? 'col' : chartMode, isAr ? 'مقارنة بنود المركز المالي الرئيسية' : 'Position Comparison', `${PC}!$A$5:$A$${pcEndRow}`, [
+      { titleRef: `${PC}!$B$4`, valRange: `${PC}!$B$5:$B$${pcEndRow}`, color: '1E3A8A' },
+      { titleRef: `${PC}!$C$4`, valRange: `${PC}!$C$5:$C$${pcEndRow}`, color: 'D95D39' },
+    ]),
+    buildSeriesChartXml(chartMode === 'donut' ? 'col' : chartMode, isAr ? 'مقارنة الإيرادات والمصروفات الخمسة' : 'Revenue & Expenses Comparison', `${IC}!$A$5:$A$${icEndRow}`, [
+      { titleRef: `${IC}!$B$4`, valRange: `${IC}!$B$5:$B$${icEndRow}`, color: '1E3A8A' },
+      { titleRef: `${IC}!$C$4`, valRange: `${IC}!$C$5:$C$${icEndRow}`, color: '94A3B8' },
+    ]),
+    buildSeriesChartXml('col', isAr ? 'صافي قيمة التغير (الفروقات)' : 'Net Variance', `${IC}!$A$5:$A$${icEndRow}`, [
+      { titleRef: `${IC}!$D$4`, valRange: `${IC}!$D$5:$D$${icEndRow}`, color: 'D95D39' },
+    ]),
+  ];
+
+  charts.forEach((xml, i) => zip.file(`xl/charts/chart${i + 1}.xml`, xml));
+
+  const orderedSheets = [...wb.worksheets].sort((a, b) => (a.orderNo || a.id) - (b.orderNo || b.id));
+  const sheetIdxOf = name => {
+    const idx = orderedSheets.findIndex(w => w.name === name);
+    return idx >= 0 ? idx + 1 : -1;
+  };
+
+  const attachDrawingToSheet = async (sheetIdx, drawingIdx, anchors, chartIndices) => {
+    if (sheetIdx < 1) return;
+    const sheetPath = `xl/worksheets/sheet${sheetIdx}.xml`;
+    const relsPath = `xl/worksheets/_rels/sheet${sheetIdx}.xml.rels`;
+    zip.file(`xl/drawings/drawing${drawingIdx}.xml`, buildDrawingXml(anchors));
+    zip.file(`xl/drawings/_rels/drawing${drawingIdx}.xml.rels`, buildDrawingRelsXml(chartIndices));
+
+    const sheetXml = zip.file(sheetPath);
+    if (!sheetXml) return;
+    let sXml = await sheetXml.async('string');
+    let rXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>`;
+    if (zip.file(relsPath)) rXml = await zip.file(relsPath).async('string');
+    const rId = `rIdDraw${drawingIdx}`;
+    if (!rXml.includes(rId)) {
+      rXml = rXml.replace('</Relationships>', `<Relationship Id="${rId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing${drawingIdx}.xml"/></Relationships>`);
+      zip.file(relsPath, rXml);
+    }
+    if (!sXml.includes(`r:id="${rId}"`)) {
+      sXml = sXml.replace('</worksheet>', `<drawing r:id="${rId}"/></worksheet>`);
+      zip.file(sheetPath, sXml);
+    }
+  };
+
+  await attachDrawingToSheet(sheetIdxOf(execSheetName), 1, [
+    { col: 1, row: 16, cx: 5600000, cy: 2350000 },
+    { col: 7, row: 16, cx: 5800000, cy: 2350000 },
+    { col: 1, row: 31, cx: 5600000, cy: 2450000 },
+    { col: 7, row: 31, cx: 5800000, cy: 2450000 },
+  ], [1, 2, 3, 4]);
+
+  await attachDrawingToSheet(sheetIdxOf(pcSheetName), 2, [
+    { col: 0, row: pcEndRow + 2, cx: 9200000, cy: 3100000 },
+  ], [5]);
+
+  await attachDrawingToSheet(sheetIdxOf(icSheetName), 3, [
+    { col: 0, row: icEndRow + 2, cx: 5600000, cy: 3000000 },
+    { col: 3, row: icEndRow + 2, cx: 5400000, cy: 3000000 },
+  ], [6, 7]);
+
+  const ctFile = zip.file('[Content_Types].xml');
+  if (ctFile) {
+    let ctXml = await ctFile.async('string');
+    const overrides = [
+      ...[1, 2, 3].map(d => `<Override PartName="/xl/drawings/drawing${d}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>`),
+      ...[1, 2, 3, 4, 5, 6, 7].map(c => `<Override PartName="/xl/charts/chart${c}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>`),
+    ].join('');
+    ctXml = ctXml.replace('</Types>', overrides + '</Types>');
+    zip.file('[Content_Types].xml', ctXml);
+  }
+
+  return await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' });
+}
+
 function parensBalanced(fx) {
   const stripped = String(fx).replace(/"[^"]*"/g, '');
   let d = 0;
@@ -902,19 +1237,16 @@ function auditWorkbook(wbResult) {
             if (!parensBalanced(fx)) problems.push(`${ws.name}!${addr}: unbalanced parentheses`);
           }
           if (fx.length > 8192) return;
-          // (1) self-reference: same-sheet refs only
           const local = fx.replace(/'[^']+'!\$?[A-Z]{1,3}\$?\d+/g, 'X')
                          .replace(/[A-Za-z_\u0600-\u06FF][A-Za-z0-9_\u0600-\u06FF ]*!\$?[A-Z]{1,3}\$?\d+/g, 'X')
                          .replace(/\$([A-Z]{1,3})\$?(\d+)/g, '$1$2');
           const selfRe = new RegExp('(?<![A-Z0-9$])' + addr + '(?![0-9])', 'i');
           if (selfRe.test(local)) problems.push(`${ws.name}!${addr}: self reference`);
-          // (2) SUM arity
           const sumMatches = local.match(/SUM\([^()]*\)/g) || [];
           for (const s of sumMatches) {
             const args = s.slice(4, -1).split(',').filter(x => x.trim());
             if (args.length > 255) problems.push(`${ws.name}!${addr}: SUM with ${args.length} args`);
           }
-          // (3) cross-sheet resolution
           let m;
           refRe.lastIndex = 0;
           while ((m = refRe.exec(fx))) {
@@ -925,12 +1257,14 @@ function auditWorkbook(wbResult) {
       });
     });
   });
-  return { ok: problems.length === 0, problems,
+  return {
+    ok: problems.length === 0,
+    problems,
     balanceWarning: (wbResult.structure && wbResult.structure.tbBalanced === false)
-      ? 'unbalanced trial balance — workbook reports the difference honestly' : null };
+      ? 'unbalanced trial balance — workbook reports the difference honestly' : null,
+  };
 }
 
-// Browser entry: build, audit, then download.
 async function downloadExcel(state) {
   const ExcelJS = window.ExcelJS;
   const result = buildWorkbook(state, ExcelJS);
@@ -938,12 +1272,13 @@ async function downloadExcel(state) {
   if (!audit.ok) {
     throw new Error('Workbook failed formula audit: ' + audit.problems.slice(0, 3).join('; '));
   }
-  const buf = new Uint8Array(await result.wb.xlsx.writeBuffer());
-  const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+  const rawBuf = new Uint8Array(await result.wb.xlsx.writeBuffer());
+  const finalBuf = await injectChartsIntoBuffer(rawBuf, result.wb, result.chartMeta);
+  const blob = new Blob([finalBuf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   const base = (state.company || 'MIZAN').replace(/[\/:*?"<>|]/g, '').trim() || 'MIZAN';
-  a.download = `${base} — ${state.lang === 'ar' ? 'التقرير المالي' : 'Financial Report'}.xlsx`;
+  a.download = `${base} — ${state.lang === 'ar' ? 'التقرير المالي المعتمد' : 'Financial Report'}.xlsx`;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -951,5 +1286,5 @@ async function downloadExcel(state) {
 }
 
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { buildWorkbook, downloadExcel, auditWorkbook, ref };
+  module.exports = { buildWorkbook, downloadExcel, auditWorkbook, ref, injectChartsIntoBuffer };
 }

@@ -18,6 +18,7 @@ const state = {
   statements: null,
   activeTab: 'overview',
   substmt: 'position',
+  chartType: 'bar',
   homeGateOpen: false,
   unlockTarget: null,
   deleteTarget: null,
@@ -291,6 +292,7 @@ window.__mizanCompareFile = async (file) => {
       prev: fingerprintTB(prevTb), next: fingerprintTB(state.tb),
       diff: diffTBs(prevTb, state.tb),
     };
+    state.prevTB = prevTb;
     renderCurrentView();
   } catch (err) {
     console.error('compare failed', err);
@@ -305,6 +307,7 @@ window.__mizanCompareSavedReport = (otherReportId) => {
   const otherSummary = buildSummary(otherStatements);
   const otherRatios = computeRatios(otherStatements, otherSummary, state.settings, rep.tb);
   const label = rep.period || rep.fileName || 'Saved Budget';
+  state.prevTB = rep.tb;
   state.savedComparison = buildComparisonModel(rep.id, label, otherSummary, otherRatios);
   renderCurrentView();
 };

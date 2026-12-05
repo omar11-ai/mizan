@@ -817,8 +817,10 @@ function renderBespokeChartsView(state, companyDisplay, periodDisplay) {
   const k = state.summary.keyFigures;
 
   // ---- 4-mode chart-type switcher (v8): أعمدة / تموجات / دائري / مصفوفة ----
+  const activeMode = state.chartType || __chartTypeMode || 'bar';
   const modeLabels = [
-    ['bar', lang === 'ar' ? 'أعمدة' : 'Bar'],
+    ['bar', lang === 'ar' ? 'أعمدة' : 'Columns'],
+    ['hbar', lang === 'ar' ? 'أفقي' : 'Horizontal'],
     ['wave', lang === 'ar' ? 'تموجات' : 'Area-Wave'],
     ['donut', lang === 'ar' ? 'دائري' : 'Donut'],
     ['matrix', lang === 'ar' ? 'مصفوفة' : 'Matrix'],
@@ -826,16 +828,16 @@ function renderBespokeChartsView(state, companyDisplay, periodDisplay) {
   const switcherHtml = `
     <div class="seg-toggle" id="chart-type-toggle" style="margin-bottom:14px;">
       ${modeLabels.map(([m, lbl]) =>
-        `<button type="button" class="${__chartTypeMode === m ? 'active' : ''}" data-chart-mode="${m}">${escHtml(lbl)}</button>`).join('')}
+        `<button type="button" class="${activeMode === m ? 'active' : ''}" data-chart-mode="${m}">${escHtml(lbl)}</button>`).join('')}
     </div>
   `;
 
   // The switcher drives the main "position vs previous" visual; the revenue/
   // expense and ratio cards stay below as static cards.
   let mainVisual = '';
-  if (__chartTypeMode === 'matrix') {
+  if (activeMode === 'matrix') {
     mainVisual = renderPixelMatrixPanel(state);
-  } else if (__chartTypeMode === 'donut') {
+  } else if (activeMode === 'donut') {
     mainVisual = `
       <div class="charts-grid">
         ${renderStructureDonutPanel(state, 'assets')}
@@ -853,28 +855,29 @@ function renderBespokeChartsView(state, companyDisplay, periodDisplay) {
       prevPct: Math.max(3, Math.round(Math.abs(s.previous) / maxVal * 100)),
       cur: s.current, prev: s.previous, i,
     }));
-    if (__chartTypeMode === 'bar') {
+    if (activeMode === 'hbar') {
       mainVisual = `
         <div class="panel-card">
           <div class="panel-head">
-            <span class="panel-title">${lang === 'ar' ? 'بنود المركز المالي — الحالي مقابل السابق' : 'POSITION LINES — CURRENT VS PREVIOUS'}</span>
+            <span class="panel-title">${lang === 'ar' ? 'بنود المركز المالي (أفقي) — الحالي مقابل السابق' : 'POSITION LINES (HORIZONTAL)'}</span>
             <div class="chart-legend">
               <span class="legend-item"><i class="legend-sq dark"></i>${lang === 'ar' ? 'الحالي' : 'CURRENT'}</span>
               <span class="legend-item"><i class="legend-sq gray"></i>${lang === 'ar' ? 'السابق' : 'PREVIOUS'}</span>
             </div>
           </div>
-          <div class="thin-bars-wrap" style="display:grid; grid-template-columns:repeat(5,1fr); gap:18px; align-items:end; height:240px; padding-top:10px;">
-            ${items.map((it, i) => `
-              <div style="display:flex; flex-direction:column; align-items:center; gap:6px; height:100%; justify-content:flex-end;">
-                <div style="display:flex; gap:6px; align-items:flex-end; height:100%; width:100%; justify-content:center;">
-                  <div style="width:26%; height:${it.prevPct}%; background:#94A3B8; border-radius:6px 6px 0 0;" title="${escAttr(fmtAmount(it.prev))}"></div>
-                  <div style="width:26%; height:${it.curPct}%; background:#1E3A8A; border-radius:6px 6px 0 0;" title="${escAttr(fmtAmount(it.cur))}"></div>
+          <div class="hbar-list" style="padding-top:8px;">
+            ${items.map(it => `
+              <div class="hbar-item">
+                <div class="hbar-top">
+                  <span>${escHtml(it.label)}</span>
+                  <strong>${fmtAmount(it.cur)} <span style="color:var(--muted); font-weight:400;">/ ${fmtAmount(it.prev)}</span></strong>
                 </div>
-                <span style="font-size:0.72rem; color:var(--muted); white-space:nowrap;">${escHtml(it.label.slice(0, 14))}</span>
+                <div class="hbar-track"><div class="hbar-fill" style="width:${it.curPct}%;"></div></div>
+                <div class="hbar-track" style="height:7px; margin-top:-2px;"><div class="hbar-fill muted" style="width:${it.prevPct}%;"></div></div>
               </div>`).join('')}
           </div>
         </div>`;
-    } else {
+    } else if (activeMode === 'bar') {
       // wave: smooth layered area paths, coral = previous, cobalt = current
       const W = 760, H = 220, n = items.length;
       const pt = (v, i) => [40 + (i * (W - 80)) / Math.max(1, n - 1), H - 30 - (Math.abs(v) / maxVal) * (H - 60)];
@@ -1113,6 +1116,14 @@ function wireDashboardShell(app, state) {
     });
   });
 
+  app.querySelectorAll('[data-chart-mode]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      __chartTypeMode = btn.dataset.chartMode;
+      state.chartType = btn.dataset.chartMode;
+      renderAppView(state, state.activeTab);
+    });
+  });
+  
   app.querySelectorAll('[data-substmt]').forEach(b => {
     b.addEventListener('click', () => window.__mizanSetSubStmt(b.dataset.substmt));
   });
