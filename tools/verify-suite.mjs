@@ -120,7 +120,7 @@ console.log('\n[DEMO sample — synthetic, balanced]');
   check('v8 export: presentation sheets hide gridlines',
     res.wb.getWorksheet('Position').views[0].showGridLines === false);
   check('v8 export: 8 KPI value cells are live formulas on the summary',
-    [10, 15].flatMap(rr2 => [2, 5, 8, 11].map(cc2 =>
+    [7, 10].flatMap(rr2 => [2, 5, 8, 11].map(cc2 =>
       res.wb.getWorksheet('Executive Summary').getCell(rr2, cc2)))
       .every(c => c.value && c.value.formula !== undefined));
 }
