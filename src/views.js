@@ -6,7 +6,7 @@
 // - Quick Backup Export button right inside Workspace Tools
 
 let __pixelChartMode = 'ratios';
-let __chartTypeMode = 'bar'; // 4-mode switcher: bar | wave | donut | matrix
+let __chartTypeMode = 'bar'; // 5-mode switcher: bar | hbar | wave | donut | matrix
 let __dashSearchQuery = '';
 let __auditDrawerOpen = false;
 let __wsDropdownOpen = false;
@@ -384,7 +384,6 @@ function renderMainTopbar(state, tab, companyDisplay) {
 
 function renderOverviewDashboard(state, companyDisplay, periodDisplay, noticeItems, comparePanelHtml) {
   const k = state.summary.keyFigures;
-  const p = state.statements.position;
 
   const noticePillHtml = noticeItems.length > 0 ? `
     <button type="button" class="ctrl-pill notice-pill" id="btn-toggle-audit-drawer">
@@ -402,7 +401,6 @@ function renderOverviewDashboard(state, companyDisplay, periodDisplay, noticeIte
       `).join('')}
     </div>` : '';
 
-  // v8: 8 executive KPI cards (2 rows of 4)
   const kpiCard = (label, value, sub, sparkHeights, highlight = false) => `
     <div class="nkpi-outer">
       <div class="nkpi-inner">
@@ -809,14 +807,13 @@ function renderAssetThinBarsPanel(state) {
 }
 
 // ============================================================================
-// BESPOKE MONOCHROME CHARTS TAB
+// BESPOKE MONOCHROME CHARTS TAB (5-Mode Switcher Synced with Excel Export)
 // ============================================================================
 
 function renderBespokeChartsView(state, companyDisplay, periodDisplay) {
   const p = state.statements.position;
   const k = state.summary.keyFigures;
 
-  // ---- 4-mode chart-type switcher (v8): أعمدة / تموجات / دائري / مصفوفة ----
   const activeMode = state.chartType || __chartTypeMode || 'bar';
   const modeLabels = [
     ['bar', lang === 'ar' ? 'أعمدة' : 'Columns'],
@@ -832,8 +829,6 @@ function renderBespokeChartsView(state, companyDisplay, periodDisplay) {
     </div>
   `;
 
-  // The switcher drives the main "position vs previous" visual; the revenue/
-  // expense and ratio cards stay below as static cards.
   let mainVisual = '';
   if (activeMode === 'matrix') {
     mainVisual = renderPixelMatrixPanel(state);
@@ -844,8 +839,6 @@ function renderBespokeChartsView(state, companyDisplay, periodDisplay) {
         ${renderStructureDonutPanel(state, 'liabilities')}
       </div>`;
   } else {
-    // bar + wave: current vs previous over the 5 BS sections, rendered as
-    // paired columns or a layered SVG area-wave
     const secKeys = ['currentAssets', 'nonCurrentAssets', 'currentLiabilities', 'nonCurrentLiabilities', 'equity'];
     const secs = secKeys.map(kk => p.sections[kk]);
     const maxVal = Math.max(...secs.map(s => Math.max(Math.abs(s.current), Math.abs(s.previous))), 1);
@@ -878,7 +871,27 @@ function renderBespokeChartsView(state, companyDisplay, periodDisplay) {
           </div>
         </div>`;
     } else if (activeMode === 'bar') {
-      // wave: smooth layered area paths, coral = previous, cobalt = current
+      mainVisual = `
+        <div class="panel-card">
+          <div class="panel-head">
+            <span class="panel-title">${lang === 'ar' ? 'بنود المركز المالي — الحالي مقابل السابق' : 'POSITION LINES — CURRENT VS PREVIOUS'}</span>
+            <div class="chart-legend">
+              <span class="legend-item"><i class="legend-sq dark"></i>${lang === 'ar' ? 'الحالي' : 'CURRENT'}</span>
+              <span class="legend-item"><i class="legend-sq gray"></i>${lang === 'ar' ? 'السابق' : 'PREVIOUS'}</span>
+            </div>
+          </div>
+          <div class="thin-bars-wrap" style="display:grid; grid-template-columns:repeat(5,1fr); gap:18px; align-items:end; height:240px; padding-top:10px;">
+            ${items.map(it => `
+              <div style="display:flex; flex-direction:column; align-items:center; gap:6px; height:100%; justify-content:flex-end;">
+                <div style="display:flex; gap:6px; align-items:flex-end; height:100%; width:100%; justify-content:center;">
+                  <div style="width:26%; height:${it.prevPct}%; background:#94A3B8; border-radius:6px 6px 0 0;" title="${escAttr(fmtAmount(it.prev))}"></div>
+                  <div style="width:26%; height:${it.curPct}%; background:#1E3A8A; border-radius:6px 6px 0 0;" title="${escAttr(fmtAmount(it.cur))}"></div>
+                </div>
+                <span style="font-size:0.72rem; color:var(--muted); white-space:nowrap;">${escHtml(it.label.slice(0, 14))}</span>
+              </div>`).join('')}
+          </div>
+        </div>`;
+    } else {
       const W = 760, H = 220, n = items.length;
       const pt = (v, i) => [40 + (i * (W - 80)) / Math.max(1, n - 1), H - 30 - (Math.abs(v) / maxVal) * (H - 60)];
       const path = vals => {
@@ -1116,14 +1129,6 @@ function wireDashboardShell(app, state) {
     });
   });
 
-  app.querySelectorAll('[data-chart-mode]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      __chartTypeMode = btn.dataset.chartMode;
-      state.chartType = btn.dataset.chartMode;
-      renderAppView(state, state.activeTab);
-    });
-  });
-  
   app.querySelectorAll('[data-substmt]').forEach(b => {
     b.addEventListener('click', () => window.__mizanSetSubStmt(b.dataset.substmt));
   });
@@ -1270,6 +1275,7 @@ function wireDashboardShell(app, state) {
   app.querySelectorAll('[data-chart-mode]').forEach(btn => {
     btn.addEventListener('click', () => {
       __chartTypeMode = btn.dataset.chartMode;
+      state.chartType = btn.dataset.chartMode;
       renderAppView(state, state.activeTab);
     });
   });
@@ -1575,7 +1581,6 @@ function renderIncome(s) {
     if (l) rows.push(line(stmtLineName(l), l.cur, l.prev));
     else rows.push(line(key, 0, 0));
   };
-  // v8 multi-step income statement
   emitLine('revenue');
   emitLine('rent_rev');
   rows.push(line(lang === 'ar' ? 'إجمالي الإيرادات' : 'Total revenue', i.revenue, i.revenuePrev, 'total-row'));
@@ -1612,10 +1617,6 @@ function renderEquityChange(s) {
 
 // ============================================================================
 // TWO DEDICATED PERIOD-COMPARISON VIEWS (v8)
-//   A: مقارنة بنود المركز المالي الرئيسية  — every BS line, table + visual
-//   B: مقارنة الإيرادات والتكاليف والمصاريف — IS + 5 expense lines, table + visual
-// Both populate the prior-period values carried by the trial balance's
-// previous column (a second selected Trial Balance for comparison).
 // ============================================================================
 
 function comparisonRowsFor(state, kind) {
@@ -1644,16 +1645,11 @@ function comparisonRowsFor(state, kind) {
 
 function renderComparisonView(state, kind) {
   const rows = comparisonRowsFor(state, kind);
-  const s = state.statements;
-  const title = kind === 'position'
-    ? (lang === 'ar' ? 'مقارنة بنود المركز المالي الرئيسية' : 'Key Position Lines Comparison')
-    : (lang === 'ar' ? 'مقارنة الإيرادات والتكاليف والمصاريف الخمسة' : 'Revenue, Costs & Expenses Comparison');
 
   const trs = rows.map(r => {
     const delta = r.cur - r.prev;
     const pct = r.prev !== 0 ? (delta / Math.abs(r.prev)) : null;
     const pctStr = pct === null ? '—' : `${pct >= 0 ? '+' : ''}${(pct * 100).toFixed(1)}%`;
-    const cls = delta > 0.005 ? 'check-ok' : delta < -0.005 ? 'check-fail' : '';
     return `<tr>
       <td>${escHtml(lang === 'ar' ? r.ar : r.en)}</td>
       <td class="num">${fmtAmount(r.cur)}</td>
@@ -1663,7 +1659,6 @@ function renderComparisonView(state, kind) {
     </tr>`;
   }).join('');
 
-  // paired visual: horizontal current-vs-previous bars per line
   const maxV = Math.max(...rows.map(r => Math.max(Math.abs(r.cur), Math.abs(r.prev))), 1);
   const bars = rows.map(r => {
     const curPct = Math.max(2, Math.round(Math.abs(r.cur) / maxV * 100));
@@ -1711,8 +1706,6 @@ function renderComparisonView(state, kind) {
 }
 
 function renderNotes(s) {
-  // v8: 21 notes (computed once per hydration in app.js → state.notes),
-  // with the Note 5 fixed-assets roll-forward schedule.
   const notes = (typeof window !== 'undefined' && window.__mizanNotes)
     ? window.__mizanNotes : [];
   if (!notes.length) return '';
