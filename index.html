@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MIZAN — ميزان</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- Global SVG Film-Grain Filter (subtle risograph texture) -->
+  <svg class="grain-defs" aria-hidden="true" width="0" height="0">
+    <filter id="mizan-grain" x="0%" y="0%" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.78" numOctaves="3" stitchTiles="stitch" result="noise"/>
+      <feColorMatrix type="saturate" values="0" in="noise" result="monoNoise"/>
+    </filter>
+  </svg>
+
+  <header class="topbar" id="topbar" hidden>
+    <span class="brand" id="brand">MIZAN</span>
+    <span class="file-chip" id="file-chip"></span>
+    <span class="spacer"></span>
+    <button id="btn-lang" data-testid="btn-lang">[ EN ]</button>
+    <button id="btn-download" class="accent" data-testid="btn-download" hidden>تنزيل Excel</button>
+    <button id="btn-new" data-testid="btn-new">ملف جديد</button>
+  </header>
+
+  <main class="wrap" id="app" aria-live="polite"></main>
+
+  <script src="libs/xlsx.full.min.js"></script>
+  <script src="src/tb-parse.js"></script>
+  <script src="src/format.js"></script>
+  <script src="src/i18n/ar.js"></script>
+  <script src="src/i18n/en.js"></script>
+  <script src="src/lang.js"></script>
+  <script src="src/home.js"></script>
+  <script src="src/upload.js"></script>
+  <script src="src/mapping.js"></script>
+  <script src="src/statements.js"></script>
+  <script src="libs/chart.umd.js"></script>
+  <script src="src/ratios.js"></script>
+  <script src="src/yoy.js"></script>
+  <script src="src/settings.js"></script>
+  <script src="src/fingerprint.js"></script>
+  <script src="src/verification.js"></script>
+  <script src="src/summary.js"></script>
+  <script src="libs/exceljs.min.js"></script>
+  <script src="libs/jszip.min.js"></script>
+  <script src="src/native-charts.js"></script>
+  <script src="src/excel-export.js"></script>
+  <script src="src/charts.js"></script>
+  <script src="src/views.js"></script>
+  <script src="src/app.js"></script>
+</body>
+</html>
