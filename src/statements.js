@@ -7,7 +7,9 @@
 
 const __m8 = (typeof v8classify === 'undefined' && typeof require !== 'undefined')
   ? require('./mapping.js')
-  : globalThis;
+  : (typeof v8classify !== 'undefined'
+      ? { v8classify, V8_LINES, V8_ORDER }
+      : globalThis);
 
 function buildStatements(tb) {
   const _v8classify = __m8.v8classify;
