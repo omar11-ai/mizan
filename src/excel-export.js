@@ -1,7 +1,7 @@
 // MIZAN v8 formula-driven Excel export (ExcelJS + OOXML Chart Injector).
-// Produces a 12-sheet RTL workbook in v8 order with live formulas, pre-cached
-// values ({formula, result}), v8 Cobalt/Coral/Charcoal styling, and real native
-// Excel charts synced to the user's selected chart mode in the MIZAN UI.
+// Uses contiguous range SUM / SUMIF formulas so even 500+ leaf accounts stay
+// well under Excel's 8,192-character formula limit, with pre-cached results
+// and real native OOXML charts synced to the user's selected chart mode.
 
 let __mizanRatioDefs, __mizanYoyReason, __mizanYoySolution;
 if (typeof require !== 'undefined') {
@@ -30,6 +30,26 @@ function withResult(formulaValue, result) {
     return formulaValue;
   }
   return formulaValue;
+}
+
+// Group sorted numeric row indices into contiguous ranges (never includes parent rows)
+function groupContiguousRows(rowNums) {
+  const sorted = [...new Set(rowNums)].filter(n => Number.isFinite(n)).sort((a, b) => a - b);
+  if (!sorted.length) return [];
+  const ranges = [];
+  let start = sorted[0];
+  let prev = sorted[0];
+  for (let i = 1; i < sorted.length; i++) {
+    const cur = sorted[i];
+    if (cur === prev + 1) {
+      prev = cur;
+    } else {
+      ranges.push([start, prev]);
+      start = prev = cur;
+    }
+  }
+  ranges.push([start, prev]);
+  return ranges;
 }
 
 const C_COBALT = 'FF1E3A8A';
@@ -257,30 +277,35 @@ function buildWorkbook(state, ExcelJS) {
     setupPrint(wsPB);
   }
 
-  const leafRefs = (line, col) => (line.curLeaves || line.leaves)
-    .map(l => rowIndexOf.get(l)).filter(Boolean)
-    .map(n => `'${N.tb}'!${col}${n}`);
-  const prevLeafRefs = (line, col) => (line.prevLeaves || line.leaves || [])
-    .map(l => rowIndexOf.get(l)).filter(Boolean)
-    .map(n => `'${N.tb}'!${col}${n}`);
+  // Compact contiguous range formula builder (keeps every formula < 1,000 chars)
+  const leafRangeSum = (leavesList, col, flip = false) => {
+    const TB = `'${N.tb}'`;
+    const rowNums = (leavesList || []).map(l => rowIndexOf.get(l)).filter(Boolean);
+    const ranges = groupContiguousRows(rowNums);
+    if (!ranges.length) return 0;
+    const parts = ranges.map(([s, e]) => s === e ? `${TB}!${col}${s}` : `SUM(${TB}!${col}${s}:${col}${e})`);
+    const body = parts.join('+');
+    return { formula: flip ? `-(${body})` : body };
+  };
 
   const cashLeaves = tb.leaves.filter(l => l.code.startsWith('1111') || l.code.startsWith('1112'));
   const splitFormula = (line, col) => {
     const TB = `'${N.tb}'`;
     const isDebitSide = ['banks', 'receivables', 'other_debit', 'related_dr'].includes(line.key);
-    const leavesAll = col === 'F'
-      ? (line.curLeaves || line.leaves)
-      : (line.prevLeaves || line.leaves);
-    if (['banks', 'overdraft'].includes(line.key)) {
-      return cashLeaves.map(l => {
-        const cell = `${TB}!${col}${rowIndexOf.get(l)}`;
-        return line.key === 'banks' ? `IF(${cell}>0,${cell},0)` : `IF(${cell}<0,-${cell},0)`;
-      }).join('+') || '0';
-    }
-    return leavesAll.map(l => {
-      const cell = `${TB}!${col}${rowIndexOf.get(l)}`;
-      return isDebitSide ? `IF(${cell}>0,${cell},0)` : `IF(${cell}<0,-${cell},0)`;
-    }).join('+') || '0';
+    const leavesAll = ['banks', 'overdraft'].includes(line.key)
+      ? cashLeaves
+      : (col === 'F' ? (line.curLeaves || line.leaves) : (line.prevLeaves || line.leaves));
+    const rowNums = (leavesAll || []).map(l => rowIndexOf.get(l)).filter(Boolean);
+    const ranges = groupContiguousRows(rowNums);
+    if (!ranges.length) return '0';
+    return ranges.map(([s, e]) => {
+      if (s === e) {
+        const cell = `${TB}!${col}${s}`;
+        return isDebitSide ? `IF(${cell}>0,${cell},0)` : `IF(${cell}<0,-${cell},0)`;
+      }
+      const rng = `${TB}!${col}${s}:${col}${e}`;
+      return isDebitSide ? `SUMIF(${rng},">0")` : `(-SUMIF(${rng},"<0"))`;
+    }).join('+');
   };
 
   const NOTE_MAP = {
@@ -312,8 +337,8 @@ function buildWorkbook(state, ExcelJS) {
       wsBS.getCell(br, 2).value = withResult({ formula: splitFormula(line, 'F') }, line.cur);
       wsBS.getCell(br, 3).value = withResult({ formula: splitFormula(line, 'C') }, line.prev);
     } else {
-      wsBS.getCell(br, 2).value = withResult(ref(leafRefs(line, 'F'), { flip: line.flip }), line.cur);
-      wsBS.getCell(br, 3).value = withResult(ref(prevLeafRefs(line, 'C'), { flip: line.flip }), line.prev);
+      wsBS.getCell(br, 2).value = withResult(leafRangeSum(line.curLeaves || line.leaves, 'F', line.flip), line.cur);
+      wsBS.getCell(br, 3).value = withResult(leafRangeSum(line.prevLeaves || line.leaves, 'C', line.flip), line.prev);
     }
     wsBS.getCell(br, 4).value = withResult({ formula: `B${br}-C${br}` }, (line.cur || 0) - (line.prev || 0));
     wsBS.getCell(br, 5).value = NOTE_MAP[line.key] || '';
@@ -407,8 +432,8 @@ function buildWorkbook(state, ExcelJS) {
   const isCell = {};
   const emitIsLine = line => {
     wsIS.getCell(ir, 1).value = isAr ? line.ar : line.en;
-    wsIS.getCell(ir, 2).value = withResult(ref(leafRefs(line, 'F'), { flip: line.flip }), line.cur);
-    wsIS.getCell(ir, 3).value = withResult(ref(prevLeafRefs(line, 'C'), { flip: line.flip }), line.prev);
+    wsIS.getCell(ir, 2).value = withResult(leafRangeSum(line.curLeaves || line.leaves, 'F', line.flip), line.cur);
+    wsIS.getCell(ir, 3).value = withResult(leafRangeSum(line.prevLeaves || line.leaves, 'C', line.flip), line.prev);
     wsIS.getCell(ir, 4).value = withResult({ formula: `B${ir}-C${ir}` }, (line.cur || 0) - (line.prev || 0));
     wsIS.getCell(ir, 5).value = NOTE_MAP[line.key] || '';
     for (let c = 2; c <= 4; c++) wsIS.getCell(ir, c).numFmt = moneyFmt;
@@ -581,7 +606,7 @@ function buildWorkbook(state, ExcelJS) {
     const cfiVal = -faD.v - invReD.v - invFnD.v;
     const rCfi = cfRow(isAr ? 'صافي التدفقات النقدية من الأنشطة الاستثمارية' : 'Net cash from investing activities', `SUM(B${rInvStart}:B${rInvEnd})`, cfiVal, '', true);
 
-    sectionTitleRow(wsCF, cr, isAr ? 'ثانياً: التدفقات النقدية من الأنشطة التمويلية' : 'Financing Activities', 3); cr++;
+    sectionTitleRow(wsCF, cr, isAr ? 'ثالثاً: التدفقات النقدية من الأنشطة التمويلية' : 'Financing Activities', 3); cr++;
     const rFinStart = cr;
     const loanD = delta('loans_lt');
     cfRow(isAr ? 'صافي التغير في القروض طويلة الأجل' : 'Net change in long-term loans', `(${loanD.f})`, loanD.v);
@@ -1015,7 +1040,6 @@ function buildWorkbook(state, ExcelJS) {
 
 // ============================================================================
 // OOXML NATIVE CHART INJECTOR (Injects Real Excel Charts into .xlsx ZIP)
-// Syncs with user's selected chart mode: bar | hbar | wave | donut | matrix
 // ============================================================================
 
 function xmlEsc(s) {
