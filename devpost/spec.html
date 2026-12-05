@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mizan — Technical Spec (Visual Review)</title>
+<style>
+  :root { --navy:#1a2f4a; --paper:#fafaf7; --ink:#223; --muted:#6b7688; --accent:#0e7c7b; --amber:#b8860b; --red:#b3261e; --line:#d9dde3; }
+  * { box-sizing:border-box; }
+  body { font-family:'Segoe UI', Tahoma, sans-serif; background:var(--paper); color:var(--ink); margin:0; line-height:1.55; }
+  .wrap { max-width:960px; margin:0 auto; padding:32px 20px 80px; }
+  h1 { color:var(--navy); font-size:1.7rem; margin:0 0 4px; }
+  h1 .ar { font-weight:normal; color:var(--muted); }
+  .sub { color:var(--muted); margin-bottom:28px; font-size:.95rem; }
+  h2 { color:var(--navy); border-bottom:2px solid var(--line); padding-bottom:6px; margin-top:40px; font-size:1.25rem; }
+  .step { border:1px solid var(--line); border-radius:10px; background:#fff; padding:14px 16px; margin:10px 0; }
+  .step b.n { display:inline-block; background:var(--navy); color:#fff; border-radius:50%; width:26px; height:26px; text-align:center; line-height:26px; margin-right:10px; font-size:.85rem; }
+  .step .where { font-size:.8rem; color:var(--accent); font-family:Consolas, monospace; }
+  .diag { background:#fff; border:1px solid var(--line); border-radius:10px; padding:16px; margin:14px 0; overflow-x:auto; }
+  .cap { font-size:.85rem; color:var(--muted); margin-top:6px; }
+  table { border-collapse:collapse; width:100%; background:#fff; font-size:.9rem; }
+  th,td { border:1px solid var(--line); padding:7px 10px; text-align:left; vertical-align:top; }
+  th { background:var(--navy); color:#fff; font-weight:600; }
+  .pill { display:inline-block; border-radius:999px; padding:1px 10px; font-size:.75rem; font-weight:600; }
+  .g { background:#e2f2e2; color:#1c6b1c; } .a { background:#fdf1d8; color:#8a6100; } .r { background:#fbe4e2; color:var(--red); }
+  code { background:#eef1f5; border-radius:4px; padding:1px 5px; font-family:Consolas, monospace; font-size:.85em; }
+  .note { background:#fffbe8; border:1px solid #e8d9a0; border-radius:8px; padding:10px 14px; font-size:.9rem; margin:12px 0; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  @media (max-width:760px){ .two{grid-template-columns:1fr;} }
+  footer { margin-top:50px; color:var(--muted); font-size:.85rem; border-top:1px solid var(--line); padding-top:14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Mizan <span class="ar">ميزان</span> — Technical Blueprint (Visual Review)</h1>
+  <div class="sub">Companion to <code>devpost/spec.md</code> (the canonical document). Plain-language view of how the app works, the data journey, and the live-formula Excel trick. Validated against large-scale synthetic and real-world-scale scenarios — no proprietary data in the repo.</div>
+
+  <h2>1 · The Pieces (all inside one browser page)</h2>
+  <div class="diag">
+    <svg width="900" height="300" viewBox="0 0 900 300" font-family="Segoe UI, Tahoma" font-size="12">
+      <defs><marker id="ar" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#6b7688"/></marker></defs>
+      <!-- file -->
+      <rect x="10" y="110" width="130" height="60" rx="8" fill="#fff" stroke="#1a2f4a" stroke-width="1.5"/>
+      <text x="75" y="135" text-anchor="middle" fill="#1a2f4a" font-weight="bold">Trial Balance</text>
+      <text x="75" y="152" text-anchor="middle" fill="#6b7688" font-size="11">.xlsx file (local)</text>
+      <!-- pipeline boxes -->
+      <rect x="175" y="15" width="180" height="58" rx="8" fill="#eaf4f4" stroke="#0e7c7b"/>
+      <text x="265" y="38" text-anchor="middle" fill="#0e7c7b" font-weight="bold">upload.js</text>
+      <text x="265" y="54" text-anchor="middle" fill="#445" font-size="11">drop / browse / sample</text>
+      <rect x="175" y="95" width="180" height="58" rx="8" fill="#eaf4f4" stroke="#0e7c7b"/>
+      <text x="265" y="118" text-anchor="middle" fill="#0e7c7b" font-weight="bold">tb-parse.js</text>
+      <text x="265" y="134" text-anchor="middle" fill="#445" font-size="11">headers → tree → checks</text>
+      <rect x="175" y="175" width="180" height="58" rx="8" fill="#eaf4f4" stroke="#0e7c7b"/>
+      <text x="265" y="198" text-anchor="middle" fill="#0e7c7b" font-weight="bold">mapping.js</text>
+      <text x="265" y="214" text-anchor="middle" fill="#445" font-size="11">code prefix → statement line</text>
+      <rect x="395" y="95" width="180" height="58" rx="8" fill="#eaf4f4" stroke="#0e7c7b"/>
+      <text x="485" y="118" text-anchor="middle" fill="#0e7c7b" font-weight="bold">statements.js</text>
+      <text x="485" y="134" text-anchor="middle" fill="#445" font-size="11">4 statements + notes</text>
+      <rect x="615" y="15" width="180" height="58" rx="8" fill="#fff" stroke="#1a2f4a" stroke-width="1.5"/>
+      <text x="705" y="38" text-anchor="middle" fill="#1a2f4a" font-weight="bold">views.js / charts.js</text>
+      <text x="705" y="54" text-anchor="middle" fill="#6b7688" font-size="11">tabs, tables, charts (AR/EN)</text>
+      <rect x="395" y="175" width="180" height="58" rx="8" fill="#eaf4f4" stroke="#0e7c7b"/>
+      <text x="485" y="198" text-anchor="middle" fill="#0e7c7b" font-weight="bold">ratios.js + summary.js</text>
+      <text x="485" y="214" text-anchor="middle" fill="#445" font-size="11">ratios · break-even · health</text>
+      <rect x="615" y="175" width="180" height="58" rx="8" fill="#fdf6e9" stroke="#b8860b"/>
+      <text x="705" y="198" text-anchor="middle" fill="#8a6100" font-weight="bold">excel-export.js</text>
+      <text x="705" y="214" text-anchor="middle" fill="#445" font-size="11">workbook with live formulas</text>
+      <!-- arrows -->
+      <line x1="140" y1="125" x2="173" y2="50" stroke="#6b7688" marker-end="url(#ar)"/>
+      <line x1="265" y1="73" x2="265" y2="93" stroke="#6b7688" marker-end="url(#ar)"/>
+      <line x1="265" y1="153" x2="265" y2="173" stroke="#6b7688" marker-end="url(#ar)"/>
+      <line x1="265" y1="124" x2="393" y2="124" stroke="#6b7688" marker-end="url(#ar)"/>
+      <line x1="355" y1="204" x2="393" y2="204" stroke="#6b7688" marker-end="url(#ar)"/>
+      <line x1="575" y1="124" x2="613" y2="50" stroke="#6b7688" marker-end="url(#ar)"/>
+      <line x1="575" y1="204" x2="613" y2="204" stroke="#6b7688" marker-end="url(#ar)"/>
+      <text x="450" y="285" text-anchor="middle" fill="#6b7688" font-size="11" font-style="italic">No server. No network. Everything lives in one session in the browser; only the language choice is remembered.</text>
+    </svg>
+    <div class="cap">Each box = one small JavaScript file in <code>src/</code>. <code>app.js</code> wires them together.</div>
+  </div>
+
+  <h2>2 · The Journey (what dad sees, step by step)</h2>
+  <div class="step"><b class="n">1</b><b>Arrival</b> — Arabic RTL home screen: drop zone, 3-step strip, Company/Period inputs, sample button. <span class="where">home.js</span></div>
+  <div class="step"><b class="n">2</b><b>Upload</b> — the file is read locally; wrong shape → bilingual error, stay on Home. <span class="where">upload.js → tb-parse.js</span></div>
+  <div class="step"><b class="n">3</b><b>Validation &amp; Overview</b> — the wow moment: green checks for balance (debits = credits, recomputed from raw leaf sums) and hierarchy; expense health + break-even banner. <span class="where">tb-parse.js + summary.js</span></div>
+  <div class="step"><b class="n">4</b><b>Review</b> — tabs: 4 statements, notes (bank-by-bank leaves), ratios table (status/issue/solution in one row), charts. <span class="where">views.js · charts.js</span></div>
+  <div class="step"><b class="n">5</b><b>Act on findings</b> — amber/red badges tell him exactly which ratio is off, why, and what to do. <span class="where">ratios.js</span></div>
+  <div class="step"><b class="n">6</b><b>Export</b> — one click: formula-driven Excel workbook; edit a figure in Excel → everything recalculates. <span class="where">excel-export.js</span></div>
+  <div class="step"><b class="n">7</b><b>Print / Present</b> — formal header (Company, Period, Title) on every view and sheet. <span class="where">styles.css + export page setup</span></div>
+
+  <h2>3 · The Parser's Three Passes (Day 1 build target)</h2>
+  <div class="two">
+    <div class="step"><b>1 · Recognize</b><br>Match the 6 Arabic headers (whitespace-tolerant — handles <code>الرصيد الحالي&nbsp;</code>). Find <code>المجموع</code> (empty code) → it's the balance check, never an account. Parse numbers whether cells are strings (<code>"-8554810.19"</code>) or numbers.</div>
+    <div class="step"><b>2 · Build the tree</b><br>Code prefixes = family tree: <code>1 → 11 → 111 → 1111</code>. A row is a <b>leaf</b> if no other code starts with it. <span class="pill g">hundreds of leaves · dozens of parents</span></div>
+    <div class="step"><b>3 · Validate &amp; map</b><br>Leaves under each parent must sum to the parent's balance (±0.01) — <span class="pill g">all 87 pass on the real file</span>. Debit total = credit total. Unmapped leaves → visible "Other", never dropped.</div>
+    <div class="step"><b>Reclassification rule</b><br>Negative cash/bank leaf (e.g. an overdrawn checking account) automatically moves to "Bank overdrafts" under current liabilities, flagged in Notes.</div>
+  </div>
+
+  <h2>3b · Current vs. Previous Year (Dad's update — new in this spec)</h2>
+  <div class="diag">
+    <table style="font-size:.85rem">
+      <tr><th>Line</th><th>Current<br>(الرصيد الحالي)</th><th>Previous<br>(الرصيد السابق)</th><th>Variance</th><th>Status</th><th>Reason (from data)</th><th>Solution</th></tr>
+      <tr><td>Receivables (العملاء)</td><td>224,000</td><td>−180,000</td><td>+404,000</td><td><span class="pill r">issue</span></td><td>Flipped from credit to debit; top mover: a local-customers leaf</td><td>Review collection policy &amp; aging; verify new debtors</td></tr>
+      <tr><td>Investments (122)</td><td>560,000</td><td>500,000</td><td>+60,000</td><td><span class="pill g">ok</span></td><td>Steady holding; within threshold</td><td>—</td></tr>
+      <tr><td>Total assets</td><td>5,196,300</td><td>4,986,000</td><td>+210,300 (+4.2%)</td><td><span class="pill g">ok</span></td><td>—</td><td>—</td></tr>
+    </table>
+    <div class="cap">Illustrative rows using real-file movements. Status thresholds: ±10% ok · 10–30% watch · &gt;30% issue · previous=0 → "new" · below materiality floor → never flagged. P&amp;L accounts open the year at zero, so they appear as "new", not false alarms. Thresholds live in the Settings sheet and as live <code>IF</code> formulas in Excel.</div>
+  </div>
+
+  <h2>4 · The Live-Formula Excel Trick</h2>
+  <div class="diag">
+    <svg width="880" height="240" viewBox="0 0 880 240" font-family="Segoe UI, Tahoma" font-size="12">
+      <defs><marker id="ar2" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#b8860b"/></marker></defs>
+      <rect x="10" y="20" width="200" height="200" rx="10" fill="#fdf6e9" stroke="#b8860b"/>
+      <text x="110" y="45" text-anchor="middle" font-weight="bold" fill="#8a6100">Sheet 1 · Trial Balance</text>
+      <text x="25" y="75" fill="#445" font-size="11" font-family="Consolas">F2: =D2+E2-C2</text>
+      <text x="25" y="95" fill="#445" font-size="11" font-family="Consolas">(balance = prev+debit−credit)</text>
+      <text x="25" y="125" fill="#6b7688" font-size="11" font-style="italic">المجموع row sums</text>
+      <text x="25" y="141" fill="#6b7688" font-size="11" font-style="italic">leaf rows only</text>
+      <rect x="340" y="20" width="220" height="200" rx="10" fill="#eaf4f4" stroke="#0e7c7b"/>
+      <text x="450" y="45" text-anchor="middle" font-weight="bold" fill="#0e7c7b">Sheets 2–4 · Statements / Comparison / Ratios</text>
+      <text x="355" y="75" fill="#445" font-size="11" font-family="Consolas">Receivables:</text>
+      <text x="355" y="91" fill="#445" font-size="11" font-family="Consolas">=SUM('Trial Balance'!F12:F18)</text>
+      <text x="355" y="112" fill="#445" font-size="11" font-family="Consolas">YoY variance: =C5-D5</text>
+      <text x="355" y="128" fill="#445" font-size="11" font-family="Consolas">Status: IF vs Settings</text>
+      <text x="355" y="155" fill="#445" font-size="11" font-family="Consolas">Current ratio: =B5/B9</text>
+      <rect x="690" y="20" width="180" height="200" rx="10" fill="#fff" stroke="#1a2f4a" stroke-width="1.5"/>
+      <text x="780" y="45" text-anchor="middle" font-weight="bold" fill="#1a2f4a">Sheets 5–6</text>
+      <text x="780" y="68" text-anchor="middle" fill="#445" font-size="11">Charts (native Excel,</text>
+      <text x="780" y="84" text-anchor="middle" fill="#445" font-size="11">bound to ranges)</text>
+      <text x="780" y="110" text-anchor="middle" fill="#445" font-size="11">Settings (benchmarks,</text>
+      <text x="780" y="126" text-anchor="middle" fill="#445" font-size="11">YoY thresholds, company)</text>
+      <text x="780" y="165" text-anchor="middle" fill="#b3261e" font-size="11" font-weight="bold">Dad edits one</text>
+      <text x="780" y="181" text-anchor="middle" fill="#b3261e" font-size="11" font-weight="bold">figure in Excel…</text>
+      <line x1="212" y1="120" x2="338" y2="120" stroke="#b8860b" stroke-width="2" marker-end="url(#ar2)"/>
+      <line x1="562" y1="120" x2="688" y2="120" stroke="#b8860b" stroke-width="2" marker-end="url(#ar2)"/>
+      <text x="440" y="235" text-anchor="middle" fill="#6b7688" font-size="11" font-style="italic">…and the whole chain recalculates inside Excel — statements, ratios, charts. That's the verification test for the build.</text>
+    </svg>
+    <div class="cap">Derived figures are never pasted as values — they're <code>SUM</code>/<code>IF</code> formulas pointing at Trial Balance and Settings cells.</div>
+  </div>
+
+  <h2>5 · Stack &amp; File Map</h2>
+  <table>
+    <tr><th>Job</th><th>Choice</th><th>One-line why</th></tr>
+    <tr><td>Page &amp; logic</td><td>Plain HTML + vanilla JS modules</td><td>No build step; runs by opening the file; debuggable in the browser</td></tr>
+    <tr><td>Read Excel</td><td>SheetJS (xlsx)</td><td>Reads .xlsx in the browser, tolerant of string/number cells</td></tr>
+    <tr><td>Write Excel</td><td>ExcelJS</td><td>The reliable way to write <i>formulas</i> + print page setup</td></tr>
+    <tr><td>Charts</td><td>Chart.js 4</td><td>Print-safe, labels flip with the AR/EN toggle</td></tr>
+    <tr><td>Hosting</td><td>GitHub + Pages (optional)</td><td>Free static hosting; public repo already required for submission</td></tr>
+  </table>
+  <div class="note"><b>Privacy rule (critical):</b> user workbooks stay on their machines. <code>.gitignore</code> excludes all <code>*.xlsx</code> except the bundled 100%-synthetic samples — the repo and demo video never contain any real company figures.</div>
+  <p style="font-size:.9rem">Full details — data model, all formulas, ratio benchmarks, failure modes — live in <code>devpost/spec.md</code>. This page is the quick visual read of it.</p>
+
+  <footer>Mizan (ميزان) · Devpost Jom Bina hackathon · spec visual review · generated from spec.md</footer>
+</div>
+</body>
+</html>
