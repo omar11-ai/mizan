@@ -6,6 +6,7 @@
 // - Quick Backup Export button right inside Workspace Tools
 
 let __pixelChartMode = 'ratios';
+let __chartTypeMode = 'bar'; // 4-mode switcher: bar | wave | donut | matrix
 let __dashSearchQuery = '';
 let __auditDrawerOpen = false;
 let __wsDropdownOpen = false;
@@ -384,14 +385,6 @@ function renderMainTopbar(state, tab, companyDisplay) {
 function renderOverviewDashboard(state, companyDisplay, periodDisplay, noticeItems, comparePanelHtml) {
   const k = state.summary.keyFigures;
   const p = state.statements.position;
-  const cr = (state.ratios || []).find(r => r.key === 'current_ratio');
-  const nm = (state.ratios || []).find(r => r.key === 'net_margin');
-
-  const assetsDelta = p.totalAssetsPrev > 0 ? ((p.totalAssets - p.totalAssetsPrev) / p.totalAssetsPrev) : null;
-  const revLabel = lang === 'ar' ? 'إجمالي الإيرادات' : 'TOTAL REVENUE';
-  const assetsLabel = lang === 'ar' ? 'إجمالي الأصول' : 'TOTAL ASSETS';
-  const netLabel = lang === 'ar' ? 'صافي الربح / (الخسارة)' : 'NET PROFIT / (LOSS)';
-  const crLabel = lang === 'ar' ? 'نسبة التداول (السيولة)' : 'CURRENT RATIO';
 
   const noticePillHtml = noticeItems.length > 0 ? `
     <button type="button" class="ctrl-pill notice-pill" id="btn-toggle-audit-drawer">
@@ -409,112 +402,65 @@ function renderOverviewDashboard(state, companyDisplay, periodDisplay, noticeIte
       `).join('')}
     </div>` : '';
 
+  // v8: 8 executive KPI cards (2 rows of 4)
+  const kpiCard = (label, value, sub, sparkHeights, highlight = false) => `
+    <div class="nkpi-outer">
+      <div class="nkpi-inner">
+        <div class="nkpi-text">
+          <span class="nkpi-label">${escHtml(label)}</span>
+          <span class="nkpi-number">${value}</span>
+        </div>
+        <div class="nkpi-spark" aria-hidden="true">
+          ${sparkHeights.map((h, i) => `<i${i === 3 ? ' class="pk"' : ''} style="height:${h}%; animation-delay:${(0.04 + i * 0.04).toFixed(2)}s"></i>`).join('')}
+        </div>
+      </div>
+      <div class="nkpi-footer">
+        <span class="nkpi-info-icon">i</span>
+        <span class="nkpi-delta ${highlight ? 'up' : 'neutral'}">${sub}</span>
+      </div>
+    </div>
+  `;
+  const SPARKS = [
+    [36, 52, 44, 92, 64, 48, 70],
+    [30, 48, 62, 96, 56, 74, 42],
+    [40, 58, 35, 88, 68, 50, 62],
+    [46, 66, 52, 94, 60, 78, 45],
+    [52, 40, 66, 90, 58, 72, 48],
+    [44, 60, 38, 86, 62, 50, 76],
+    [38, 56, 48, 90, 66, 54, 68],
+    [42, 64, 50, 92, 58, 70, 46],
+  ];
+  const L = l => (lang === 'ar' ? l[0] : l[1]);
   const nestedKpis = `
     <div class="nested-kpi-grid">
-      <div class="nkpi-outer">
-        <div class="nkpi-inner">
-          <div class="nkpi-text">
-            <span class="nkpi-label">${assetsLabel}</span>
-            <span class="nkpi-number">${fmtAmount(k.totalAssets)}</span>
-          </div>
-          <div class="nkpi-spark" aria-hidden="true">
-            <i style="height:36%; animation-delay:0.04s"></i>
-            <i style="height:52%; animation-delay:0.08s"></i>
-            <i style="height:44%; animation-delay:0.12s"></i>
-            <i class="pk" style="height:92%; animation-delay:0.16s"></i>
-            <i style="height:64%; animation-delay:0.20s"></i>
-            <i style="height:48%; animation-delay:0.24s"></i>
-            <i style="height:70%; animation-delay:0.28s"></i>
-          </div>
-        </div>
-        <div class="nkpi-footer">
-          <span class="nkpi-info-icon">i</span>
-          <span class="nkpi-delta ${assetsDelta === null ? 'neutral' : assetsDelta >= 0 ? 'up' : 'down'}">
-            ${assetsDelta === null
-              ? `${state.tb.leaves.length} ${lang === 'ar' ? 'حساب فرعي' : 'accounts'}`
-              : `${assetsDelta >= 0 ? '+' : ''}${(assetsDelta * 100).toFixed(1)}% ${lang === 'ar' ? 'مقارنة بالعام السابق' : 'last period'}`}
-          </span>
-        </div>
-      </div>
-
-      <div class="nkpi-outer">
-        <div class="nkpi-inner">
-          <div class="nkpi-text">
-            <span class="nkpi-label">${revLabel}</span>
-            <span class="nkpi-number">${fmtAmount(k.revenue)}</span>
-          </div>
-          <div class="nkpi-spark" aria-hidden="true">
-            <i style="height:30%; animation-delay:0.06s"></i>
-            <i style="height:48%; animation-delay:0.10s"></i>
-            <i style="height:62%; animation-delay:0.14s"></i>
-            <i class="pk" style="height:96%; animation-delay:0.18s"></i>
-            <i style="height:56%; animation-delay:0.22s"></i>
-            <i style="height:74%; animation-delay:0.26s"></i>
-            <i style="height:42%; animation-delay:0.30s"></i>
-          </div>
-        </div>
-        <div class="nkpi-footer">
-          <span class="nkpi-info-icon">i</span>
-          <span class="nkpi-delta up">
-            ${lang === 'ar' ? 'المصروفات' : 'Expenses'} ${k.revenue > 0 ? fmtPct(k.totalExpenses / k.revenue) : '—'}
-          </span>
-        </div>
-      </div>
-
-      <div class="nkpi-outer">
-        <div class="nkpi-inner">
-          <div class="nkpi-text">
-            <span class="nkpi-label">${netLabel}</span>
-            <span class="nkpi-number">${fmtAmount(k.netProfit)}</span>
-          </div>
-          <div class="nkpi-spark" aria-hidden="true">
-            <i style="height:40%; animation-delay:0.08s"></i>
-            <i style="height:58%; animation-delay:0.12s"></i>
-            <i style="height:35%; animation-delay:0.16s"></i>
-            <i class="pk" style="height:88%; animation-delay:0.20s"></i>
-            <i style="height:68%; animation-delay:0.24s"></i>
-            <i style="height:50%; animation-delay:0.28s"></i>
-            <i style="height:62%; animation-delay:0.32s"></i>
-          </div>
-        </div>
-        <div class="nkpi-footer">
-          <span class="nkpi-info-icon">i</span>
-          <span class="nkpi-delta ${k.netProfit >= 0 ? 'up' : 'down'}">
-            ${lang === 'ar' ? 'هامش الربح' : 'Net Margin'} ${nm && Number.isFinite(nm.actual) ? fmtPct(nm.actual) : '—'}
-          </span>
-        </div>
-      </div>
-
-      <div class="nkpi-outer">
-        <div class="nkpi-inner">
-          <div class="nkpi-text">
-            <span class="nkpi-label">${crLabel}</span>
-            <span class="nkpi-number">${cr && Number.isFinite(cr.actual) ? cr.actual.toFixed(2) + 'x' : '—'}</span>
-          </div>
-          <div class="nkpi-spark" aria-hidden="true">
-            <i style="height:46%; animation-delay:0.10s"></i>
-            <i style="height:66%; animation-delay:0.14s"></i>
-            <i style="height:52%; animation-delay:0.18s"></i>
-            <i class="pk" style="height:94%; animation-delay:0.22s"></i>
-            <i style="height:60%; animation-delay:0.26s"></i>
-            <i style="height:78%; animation-delay:0.30s"></i>
-            <i style="height:45%; animation-delay:0.34s"></i>
-          </div>
-        </div>
-        <div class="nkpi-footer">
-          <span class="nkpi-info-icon">i</span>
-          <span class="nkpi-delta ${cr && cr.status === 'ok' ? 'up' : cr && cr.status === 'issue' ? 'down' : 'neutral'}">
-            ${cr ? `${lang === 'ar' ? 'معيار البنك' : 'Target'} ${cr.benchmark}x` : ''}
-          </span>
-        </div>
-      </div>
+      ${kpiCard(L(['إجمالي الأصول', 'TOTAL ASSETS']), fmtAmount(k.totalAssets),
+        `${state.tb.leaves.length} ${lang === 'ar' ? 'حساب فرعي' : 'accounts'}`, SPARKS[0])}
+      ${kpiCard(L(['إجمالي الالتزامات', 'TOTAL LIABILITIES']), fmtAmount(k.totalLiabilities),
+        `${lang === 'ar' ? 'خصوم متداولة' : 'Current'} ${fmtAmount(k.currentLiabilities)}`, SPARKS[1])}
+      ${kpiCard(L(['إجمالي حقوق الملكية', 'TOTAL EQUITY']), fmtAmount(k.equity),
+        `${lang === 'ar' ? 'رأس المال ونتيجة الفترة' : 'Capital + period result'}`, SPARKS[2])}
+      ${kpiCard(L(['نسبة التداول', 'CURRENT RATIO']),
+        (() => { const cr = (state.ratios || []).find(r => r.key === 'current_ratio');
+          return cr && Number.isFinite(cr.actual) ? cr.actual.toFixed(2) + 'x' : '—'; })(),
+        `${lang === 'ar' ? 'الأصول المتداولة ÷ الخصوم المتداولة' : 'Current assets ÷ current liabilities'}`,
+        SPARKS[3], true)}
+      ${kpiCard(L(['إجمالي الإيرادات', 'TOTAL REVENUE']), fmtAmount(k.revenue),
+        `${lang === 'ar' ? 'نشاط + إيجارات' : 'Operating + rentals'}`, SPARKS[4])}
+      ${kpiCard(L(['إجمالي التكاليف والمصروفات', 'TOTAL COSTS & EXPENSES']), fmtAmount(k.totalExpenses),
+        k.revenue > 0 ? `${lang === 'ar' ? 'من الإيراد' : 'of revenue'} ${fmtPct(k.totalExpenses / k.revenue)}` : '—', SPARKS[5])}
+      ${kpiCard(L(['مجمل الربح', 'GROSS PROFIT']), fmtAmount(k.grossProfit),
+        k.revenue > 0 ? `${lang === 'ar' ? 'هامش' : 'Margin'} ${fmtPct(k.grossProfit / k.revenue)}` : '—', SPARKS[6])}
+      ${kpiCard(L(['صافي ربح الفترة', 'NET PROFIT']), fmtAmount(k.netProfit),
+        k.revenue > 0 ? `${lang === 'ar' ? 'هامش' : 'Margin'} ${fmtPct(k.netProfit / k.revenue)}` : '—',
+        SPARKS[7], k.netProfit >= 0)}
     </div>
   `;
 
   const chartsRow = `
-    <div class="dash-mid-grid">
+    <div class="dash-mid-grid" style="grid-template-columns: 1.6fr 1fr 1fr;">
       ${renderPixelMatrixPanel(state)}
-      ${renderAssetThinBarsPanel(state)}
+      ${renderStructureDonutPanel(state, 'assets')}
+      ${renderStructureDonutPanel(state, 'liabilities')}
     </div>
   `;
 
@@ -639,6 +585,91 @@ function getPixelSeries(state, mode) {
       actualFmt: fmtAmount(s.current),
     })),
   };
+}
+
+// ============================================================================
+// STRUCTURE DONUTS (v8): assets | liabilities & equity — side by side
+// ============================================================================
+
+const STRUCT_COLORS = ['#1E3A8A', '#D95D39', '#1E293B', '#64748B', '#0E7490', '#94A3B8'];
+
+function structureDonutData(state, which) {
+  const p = state.statements.position;
+  if (which === 'assets') {
+    const lines = p.lines.filter(l =>
+      ['banks', 'receivables', 'wip', 'other_debit', 'fixed_assets', 'inv_re', 'inv_funds', 'related_dr'].includes(l.key)
+      && Math.abs(l.cur) > 0.01);
+    return {
+      title: lang === 'ar' ? 'توزيع هيكل الأصول' : 'ASSET STRUCTURE',
+      center: lang === 'ar' ? 'إجمالي الأصول' : 'Total Assets',
+      total: p.totalAssets,
+      items: lines.map(l => ({ label: lang === 'ar' ? l.ar : l.en, val: l.cur })),
+    };
+  }
+  const lines = p.lines.filter(l =>
+    ['suppliers', 'overdraft', 'other_credit', 'related_cr', 'loans_lt', 'emp_prov', 'inv_loss'].includes(l.key)
+    && Math.abs(l.cur) > 0.01);
+  const eqItems = [{ label: lang === 'ar' ? 'إجمالي حقوق الملكية' : 'Total Equity', val: p.totalEquity }];
+  return {
+    title: lang === 'ar' ? 'توزيع هيكل الالتزامات وحقوق الملكية' : 'LIABILITIES & EQUITY STRUCTURE',
+    center: lang === 'ar' ? 'الالتزامات وحقوق الملكية' : 'Liab. & Equity',
+    total: p.totalLiabilities + p.totalEquity,
+    items: [...lines.map(l => ({ label: lang === 'ar' ? l.ar : l.en, val: l.cur })), ...eqItems],
+  };
+}
+
+function renderStructureDonutPanel(state, which) {
+  const data = structureDonutData(state, which);
+  const positive = data.items.filter(i => i.val > 0);
+  const total = positive.reduce((a, i) => a + i.val, 0) || 1;
+
+  const R = 66;
+  const CIRC = 2 * Math.PI * R;
+  let offset = 0;
+  const segments = positive.map((it, idx) => {
+    const frac = it.val / total;
+    const dash = frac * CIRC;
+    const seg = `<circle cx="90" cy="90" r="${R}" fill="none" stroke="${STRUCT_COLORS[idx % STRUCT_COLORS.length]}" stroke-width="22"
+      stroke-dasharray="${dash.toFixed(2)} ${(CIRC - dash).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" />`;
+    offset += dash;
+    return seg;
+  }).join('');
+
+  const legend = positive.map((it, idx) => {
+    const pct = ((it.val / total) * 100).toFixed(1) + '%';
+    return `
+      <div class="donut-legend-row" style="padding:4px 8px; font-size:0.78rem;">
+        <div class="donut-legend-left">
+          <span class="donut-swatch" style="background:${STRUCT_COLORS[idx % STRUCT_COLORS.length]};"></span>
+          <span class="donut-legend-name">${escHtml(it.label)}</span>
+        </div>
+        <span class="donut-legend-val">${pct}</span>
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <div class="panel-card">
+      <div class="panel-head">
+        <span class="panel-title">${escHtml(data.title)}</span>
+      </div>
+      <div class="donut-layout" style="gap:14px;">
+        <div class="donut-svg-wrap" style="width:180px; height:180px;">
+          <svg viewBox="0 0 180 180" width="180" height="180" style="transform:rotate(-90deg);">
+            <circle cx="90" cy="90" r="${R}" fill="none" stroke="#eff0f4" stroke-width="22" />
+            ${segments}
+          </svg>
+          <div class="donut-center-label">
+            <span style="font-size:0.66rem;">${escHtml(data.center)}</span>
+            <strong style="font-size:0.88rem;">${formatCompactAxis(data.total)}</strong>
+          </div>
+        </div>
+        <div class="donut-legend-list" style="min-width:140px; gap:6px;">
+          ${legend}
+        </div>
+      </div>
+    </div>
+  `;
 }
 
 function renderPixelMatrixPanel(state) {
@@ -785,43 +816,111 @@ function renderBespokeChartsView(state, companyDisplay, periodDisplay) {
   const p = state.statements.position;
   const k = state.summary.keyFigures;
 
-  const assetLines = p.lines.filter(l => (l.section === 'currentAssets' || l.section === 'nonCurrentAssets') && l.cur > 0.01)
-    .sort((a, b) => b.cur - a.cur)
-    .slice(0, 6);
-  const totalPositiveAssets = assetLines.reduce((acc, l) => acc + l.cur, 0) || 1;
-  const shades = ['#22242a', '#434752', '#646a78', '#888e9c', '#aeb3bf', '#d1d5de'];
+  // ---- 4-mode chart-type switcher (v8): أعمدة / تموجات / دائري / مصفوفة ----
+  const modeLabels = [
+    ['bar', lang === 'ar' ? 'أعمدة' : 'Bar'],
+    ['wave', lang === 'ar' ? 'تموجات' : 'Area-Wave'],
+    ['donut', lang === 'ar' ? 'دائري' : 'Donut'],
+    ['matrix', lang === 'ar' ? 'مصفوفة' : 'Matrix'],
+  ];
+  const switcherHtml = `
+    <div class="seg-toggle" id="chart-type-toggle" style="margin-bottom:14px;">
+      ${modeLabels.map(([m, lbl]) =>
+        `<button type="button" class="${__chartTypeMode === m ? 'active' : ''}" data-chart-mode="${m}">${escHtml(lbl)}</button>`).join('')}
+    </div>
+  `;
 
-  const R = 76;
-  const CIRC = 2 * Math.PI * R;
-  let offset = 0;
-  const donutSegments = assetLines.map((l, idx) => {
-    const frac = l.cur / totalPositiveAssets;
-    const dash = frac * CIRC;
-    const seg = `<circle cx="105" cy="105" r="${R}" fill="none" stroke="${shades[idx % shades.length]}" stroke-width="24"
-      stroke-dasharray="${dash.toFixed(2)} ${(CIRC - dash).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" />`;
-    offset += dash;
-    return seg;
-  }).join('');
-
-  const donutLegend = assetLines.map((l, idx) => {
-    const pct = ((l.cur / totalPositiveAssets) * 100).toFixed(1) + '%';
-    return `
-      <div class="donut-legend-row">
-        <div class="donut-legend-left">
-          <span class="donut-swatch" style="background:${shades[idx % shades.length]};"></span>
-          <span class="donut-legend-name">${escHtml(lang === 'ar' ? l.ar : l.en)}</span>
-        </div>
-        <span class="donut-legend-val">${fmtAmount(l.cur)} (${pct})</span>
-      </div>
-    `;
-  }).join('');
+  // The switcher drives the main "position vs previous" visual; the revenue/
+  // expense and ratio cards stay below as static cards.
+  let mainVisual = '';
+  if (__chartTypeMode === 'matrix') {
+    mainVisual = renderPixelMatrixPanel(state);
+  } else if (__chartTypeMode === 'donut') {
+    mainVisual = `
+      <div class="charts-grid">
+        ${renderStructureDonutPanel(state, 'assets')}
+        ${renderStructureDonutPanel(state, 'liabilities')}
+      </div>`;
+  } else {
+    // bar + wave: current vs previous over the 5 BS sections, rendered as
+    // paired columns or a layered SVG area-wave
+    const secKeys = ['currentAssets', 'nonCurrentAssets', 'currentLiabilities', 'nonCurrentLiabilities', 'equity'];
+    const secs = secKeys.map(kk => p.sections[kk]);
+    const maxVal = Math.max(...secs.map(s => Math.max(Math.abs(s.current), Math.abs(s.previous))), 1);
+    const items = secs.map((s, i) => ({
+      label: lang === 'ar' ? s.ar : s.en,
+      curPct: Math.max(3, Math.round(Math.abs(s.current) / maxVal * 100)),
+      prevPct: Math.max(3, Math.round(Math.abs(s.previous) / maxVal * 100)),
+      cur: s.current, prev: s.previous, i,
+    }));
+    if (__chartTypeMode === 'bar') {
+      mainVisual = `
+        <div class="panel-card">
+          <div class="panel-head">
+            <span class="panel-title">${lang === 'ar' ? 'بنود المركز المالي — الحالي مقابل السابق' : 'POSITION LINES — CURRENT VS PREVIOUS'}</span>
+            <div class="chart-legend">
+              <span class="legend-item"><i class="legend-sq dark"></i>${lang === 'ar' ? 'الحالي' : 'CURRENT'}</span>
+              <span class="legend-item"><i class="legend-sq gray"></i>${lang === 'ar' ? 'السابق' : 'PREVIOUS'}</span>
+            </div>
+          </div>
+          <div class="thin-bars-wrap" style="display:grid; grid-template-columns:repeat(5,1fr); gap:18px; align-items:end; height:240px; padding-top:10px;">
+            ${items.map((it, i) => `
+              <div style="display:flex; flex-direction:column; align-items:center; gap:6px; height:100%; justify-content:flex-end;">
+                <div style="display:flex; gap:6px; align-items:flex-end; height:100%; width:100%; justify-content:center;">
+                  <div style="width:26%; height:${it.prevPct}%; background:#94A3B8; border-radius:6px 6px 0 0;" title="${escAttr(fmtAmount(it.prev))}"></div>
+                  <div style="width:26%; height:${it.curPct}%; background:#1E3A8A; border-radius:6px 6px 0 0;" title="${escAttr(fmtAmount(it.cur))}"></div>
+                </div>
+                <span style="font-size:0.72rem; color:var(--muted); white-space:nowrap;">${escHtml(it.label.slice(0, 14))}</span>
+              </div>`).join('')}
+          </div>
+        </div>`;
+    } else {
+      // wave: smooth layered area paths, coral = previous, cobalt = current
+      const W = 760, H = 220, n = items.length;
+      const pt = (v, i) => [40 + (i * (W - 80)) / Math.max(1, n - 1), H - 30 - (Math.abs(v) / maxVal) * (H - 60)];
+      const path = vals => {
+        const pts = vals.map((v, i) => pt(v, i));
+        let d = `M ${pts[0][0]},${pts[0][1]}`;
+        for (let j = 1; j < pts.length; j++) {
+          const [x0, y0] = pts[j - 1]; const [x1, y1] = pts[j];
+          const cx = (x0 + x1) / 2;
+          d += ` C ${cx},${y0} ${cx},${y1} ${x1},${y1}`;
+        }
+        d += ` L ${pts[pts.length - 1][0]},${H - 30} L ${pts[0][0]},${H - 30} Z`;
+        return d;
+      };
+      const curPath = path(items.map(it => it.cur));
+      const prevPath = path(items.map(it => it.prev));
+      mainVisual = `
+        <div class="panel-card">
+          <div class="panel-head">
+            <span class="panel-title">${lang === 'ar' ? 'تموج بنود المركز المالي' : 'POSITION AREA-WAVE'}</span>
+            <div class="chart-legend">
+              <span class="legend-item"><i class="legend-sq dark"></i>${lang === 'ar' ? 'الحالي' : 'CURRENT'}</span>
+              <span class="legend-item"><i class="legend-sq gray"></i>${lang === 'ar' ? 'السابق' : 'PREVIOUS'}</span>
+            </div>
+          </div>
+          <svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" preserveAspectRatio="none" style="direction:ltr;">
+            <path d="${prevPath}" fill="rgba(217,93,57,0.25)" stroke="#D95D39" stroke-width="2.5" />
+            <path d="${curPath}" fill="rgba(30,58,138,0.28)" stroke="#1E3A8A" stroke-width="2.5" />
+            ${items.map((it, i) => {
+              const [x, y] = pt(it.cur, i);
+              return `<circle cx="${x}" cy="${y}" r="4" fill="#1E3A8A"><title>${escAttr(it.label + ': ' + fmtAmount(it.cur))}</title></circle>`;
+            }).join('')}
+          </svg>
+          <div style="display:flex; gap:10px; padding:0 40px;">
+            ${items.map(it => `<span style="flex:1; text-align:center; font-size:0.7rem; color:var(--muted);">${escHtml(it.label.slice(0, 14))}</span>`).join('')}
+          </div>
+        </div>`;
+    }
+  }
 
   const revExpItems = [
     { label: lang === 'ar' ? 'إجمالي الإيرادات' : 'Total Revenue', val: k.revenue, muted: false },
-    { label: lang === 'ar' ? 'إجمالي المصروفات والمشتريات' : 'Total Expenses & Purchases', val: k.totalExpenses, muted: true },
-    { label: lang === 'ar' ? 'صافي الربح / (الخسارة)' : 'Net Profit / (Loss)', val: k.netProfit, muted: false },
-    { label: lang === 'ar' ? 'النقد والبنوك' : 'Cash & Banks', val: k.cash, muted: false },
-    { label: lang === 'ar' ? 'حقوق الملكية' : 'Total Equity', val: k.equity, muted: true },
+    { label: lang === 'ar' ? 'التكلفة المباشرة والتشغيل' : 'Direct & Operating Costs', val: k.directCosts, muted: true },
+    { label: lang === 'ar' ? 'مجمل الربح' : 'Gross Profit', val: k.grossProfit, muted: false },
+    { label: lang === 'ar' ? 'إجمالي التكاليف والمصروفات' : 'Total Costs & Expenses', val: k.totalExpenses, muted: true },
+    { label: lang === 'ar' ? 'صافي ربح الفترة' : 'Net Profit', val: k.netProfit, muted: false },
   ];
   const maxRevExp = Math.max(...revExpItems.map(i => Math.abs(i.val)), 1);
   const revExpBars = revExpItems.map(item => {
@@ -869,48 +968,30 @@ function renderBespokeChartsView(state, companyDisplay, periodDisplay) {
       </div>
     </div>
 
-    <div class="charts-grid">
-      <div class="panel-card">
-        <div class="panel-head">
-          <span class="panel-title">${t('charts.asset_mix')}</span>
-        </div>
-        <div class="donut-layout">
-          <div class="donut-svg-wrap">
-            <svg viewBox="0 0 210 210" width="210" height="210" style="transform:rotate(-90deg);">
-              <circle cx="105" cy="105" r="${R}" fill="none" stroke="#eff0f4" stroke-width="24" />
-              ${donutSegments}
-            </svg>
-            <div class="donut-center-label">
-              <span>${lang === 'ar' ? 'إجمالي الأصول' : 'Total Assets'}</span>
-              <strong>${formatCompactAxis(p.totalAssets)}</strong>
-            </div>
-          </div>
-          <div class="donut-legend-list">
-            ${donutLegend}
-          </div>
-        </div>
-      </div>
+    ${switcherHtml}
+    ${mainVisual}
 
+    <div class="charts-grid" style="margin-top:16px;">
       <div class="panel-card">
         <div class="panel-head">
-          <span class="panel-title">${t('charts.rev_exp')}</span>
+          <span class="panel-title">${lang === 'ar' ? 'الإيرادات مقابل التكاليف' : 'REVENUE VS COSTS'}</span>
         </div>
         <div class="hbar-list">
           ${revExpBars}
         </div>
       </div>
-    </div>
 
-    <div class="panel-card" style="margin-top:16px;">
-      <div class="panel-head">
-        <span class="panel-title">${t('charts.ratio_bench')}</span>
-        <div class="chart-legend">
-          <span class="legend-item"><i class="legend-sq dark"></i>${lang === 'ar' ? 'نسبة الشركة' : 'COMPANY ACTUAL'}</span>
-          <span class="legend-item"><i class="legend-sq gray"></i>${lang === 'ar' ? 'معيار البنك' : 'BANK BENCHMARK'}</span>
+      <div class="panel-card">
+        <div class="panel-head">
+          <span class="panel-title">${t('charts.ratio_bench')}</span>
+          <div class="chart-legend">
+            <span class="legend-item"><i class="legend-sq dark"></i>${lang === 'ar' ? 'نسبة الشركة' : 'COMPANY ACTUAL'}</span>
+            <span class="legend-item"><i class="legend-sq gray"></i>${lang === 'ar' ? 'معيار البنك' : 'BANK BENCHMARK'}</span>
+          </div>
         </div>
-      </div>
-      <div class="hbar-list" style="display:grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap:18px;">
-        ${ratioBars}
+        <div class="hbar-list" style="max-height:360px; overflow:auto;">
+          ${ratioBars}
+        </div>
       </div>
     </div>
   `;
@@ -1175,6 +1256,13 @@ function wireDashboardShell(app, state) {
     });
   });
 
+  app.querySelectorAll('[data-chart-mode]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      __chartTypeMode = btn.dataset.chartMode;
+      renderAppView(state, state.activeTab);
+    });
+  });
+
   app.querySelectorAll('[data-px-mode]').forEach(btn => {
     btn.addEventListener('click', () => {
       __pixelChartMode = btn.dataset.pxMode;
@@ -1398,6 +1486,8 @@ function renderStatementsView(state, tab) {
     income: { ar: 'قائمة الدخل', en: 'Income Statement' },
     equity: { ar: 'قائمة التغيرات في حقوق الملكية', en: 'Statement of Changes in Equity' },
     notes: { ar: 'الملاحظات المكملة للقوائم المالية', en: 'Notes to the Financial Statements' },
+    compare_position: { ar: 'مقارنة بنود المركز المالي الرئيسية', en: 'Key Position Lines Comparison' },
+    compare_income: { ar: 'مقارنة الإيرادات والتكاليف والمصاريف', en: 'Revenue & Expenses Comparison' },
   };
   const head = `
     <div class="dash-title-row">
@@ -1412,8 +1502,10 @@ function renderStatementsView(state, tab) {
   else if (which === 'income') body = renderIncome(s);
   else if (which === 'equity') body = renderEquityChange(s);
   else if (which === 'notes') body = renderNotes(s);
+  else if (which === 'compare_position') body = renderComparisonView(state, 'position');
+  else if (which === 'compare_income') body = renderComparisonView(state, 'income');
 
-  const subtabs = ['position', 'income', 'equity', 'notes'].map(k => {
+  const subtabs = ['position', 'income', 'equity', 'notes', 'compare_position', 'compare_income'].map(k => {
     const active = k === which ? ' class="active"' : '';
     const label = lang === 'ar' ? titles[k].ar : titles[k].en;
     return `<button${active} data-substmt="${k}">${label}</button>`;
@@ -1466,13 +1558,30 @@ function renderIncome(s) {
   const rows = [];
   const line = (name, cur, prev, cls = '') =>
     `<tr class="${cls}"><td>${escHtml(name)}</td><td class="num">${fmtAmount(cur)}</td><td class="num">${fmtAmount(prev)}</td></tr>`;
-  for (const l of i.lines.filter(l => ['revenue', 'rent_rev', 'cap_rev', 'other_rev'].includes(l.key)))
-    rows.push(line(stmtLineName(l), l.cur, l.prev));
-  rows.push(line(t('stmt.total_revenue'), i.revenue, 0, 'total-row'));
-  for (const l of i.lines.filter(l => ['purchases', 'admin_exp', 'op_exp', 'depreciation', 'other_uses', 'opening_inv'].includes(l.key)))
-    rows.push(line(stmtLineName(l), l.cur, l.prev));
-  rows.push(line(t('stmt.total_uses'), i.totalUses, 0, 'total-row'));
-  rows.push(line(t('stmt.net_profit'), i.netProfit, 0, 'grand-row'));
+  const lineByKey = key => i.lines.find(l => l.key === key);
+  const emitLine = key => {
+    const l = lineByKey(key);
+    if (l) rows.push(line(stmtLineName(l), l.cur, l.prev));
+    else rows.push(line(key, 0, 0));
+  };
+  // v8 multi-step income statement
+  emitLine('revenue');
+  emitLine('rent_rev');
+  rows.push(line(lang === 'ar' ? 'إجمالي الإيرادات' : 'Total revenue', i.revenue, i.revenuePrev, 'total-row'));
+  emitLine('purchases');
+  emitLine('op_exp');
+  rows.push(line(lang === 'ar' ? 'مجمل الربح' : 'Gross profit', i.grossProfit,
+    i.revenuePrev - i.prevDirectCosts, 'total-row'));
+  rows.push(line(lang === 'ar' ? 'نسبة مجمل الربح' : 'Gross margin %',
+    i.grossMargin !== null ? fmtPct(i.grossMargin) : '—',
+    i.revenuePrev > 0 ? fmtPct((i.revenuePrev - i.prevDirectCosts) / i.revenuePrev) : '—'));
+  emitLine('admin_exp');
+  emitLine('advertising');
+  emitLine('financing');
+  rows.push(line(t('stmt.net_profit'), i.netProfit, i.prevNetProfit, 'grand-row'));
+  rows.push(line(lang === 'ar' ? 'نسبة صافي الربح' : 'Net margin %',
+    i.netMargin !== null ? fmtPct(i.netMargin) : '—',
+    i.revenuePrev > 0 ? fmtPct(i.prevNetProfit / i.revenuePrev) : '—'));
   return `<div class="card">${stmtTable(rows.join(''))}</div>`;
 }
 
@@ -1490,15 +1599,170 @@ function renderEquityChange(s) {
   return `<div class="card">${stmtTable(rows.join(''))}</div>`;
 }
 
+// ============================================================================
+// TWO DEDICATED PERIOD-COMPARISON VIEWS (v8)
+//   A: مقارنة بنود المركز المالي الرئيسية  — every BS line, table + visual
+//   B: مقارنة الإيرادات والتكاليف والمصاريف — IS + 5 expense lines, table + visual
+// Both populate the prior-period values carried by the trial balance's
+// previous column (a second selected Trial Balance for comparison).
+// ============================================================================
+
+function comparisonRowsFor(state, kind) {
+  const s = state.statements;
+  if (kind === 'position') {
+    return s.position.lines
+      .filter(l => l.section !== 'equity' || l.key === 'net_profit')
+      .map(l => ({ ar: l.ar, en: l.en, cur: l.cur ?? 0, prev: l.prev ?? 0 }));
+  }
+  const i = s.income;
+  const byKey = key => i.lines.find(l => l.key === key) || { ar: key, en: key, cur: 0, prev: 0 };
+  const row = (ar, en, cur, prev) => ({ ar, en, cur: cur ?? 0, prev: prev ?? 0 });
+  return [
+    row('إيرادات النشاط', 'Operating revenue', byKey('revenue').cur, byKey('revenue').prev),
+    row('إيرادات الإيجارات', 'Rental revenue', byKey('rent_rev').cur, byKey('rent_rev').prev),
+    row('إجمالي الإيرادات', 'Total revenue', i.revenue, i.revenuePrev),
+    row('تكلفة النشاط والمشتريات', 'Cost of activity and purchases', i.purchases, i.prev.purchases),
+    row('مصاريف التشغيل', 'Operating expenses', i.opExpenses, i.prev.opExpenses),
+    row('مجمل الربح', 'Gross profit', i.grossProfit, i.prevGrossProfit),
+    row('مصاريف إدارية وعمومية', 'Administrative & general expenses', i.adminExpenses, i.prev.adminExpenses),
+    row('مصاريف دعاية وإعلان', 'Advertising and publicity expenses', i.advertising, i.prev.advertising),
+    row('مصاريف تمويل', 'Financing expenses', i.financing, i.prev.financing),
+    row('صافي ربح الفترة', 'Net profit for the period', i.netProfit, i.prevNetProfit),
+  ];
+}
+
+function renderComparisonView(state, kind) {
+  const rows = comparisonRowsFor(state, kind);
+  const s = state.statements;
+  const title = kind === 'position'
+    ? (lang === 'ar' ? 'مقارنة بنود المركز المالي الرئيسية' : 'Key Position Lines Comparison')
+    : (lang === 'ar' ? 'مقارنة الإيرادات والتكاليف والمصاريف الخمسة' : 'Revenue, Costs & Expenses Comparison');
+
+  const trs = rows.map(r => {
+    const delta = r.cur - r.prev;
+    const pct = r.prev !== 0 ? (delta / Math.abs(r.prev)) : null;
+    const pctStr = pct === null ? '—' : `${pct >= 0 ? '+' : ''}${(pct * 100).toFixed(1)}%`;
+    const cls = delta > 0.005 ? 'check-ok' : delta < -0.005 ? 'check-fail' : '';
+    return `<tr>
+      <td>${escHtml(lang === 'ar' ? r.ar : r.en)}</td>
+      <td class="num">${fmtAmount(r.cur)}</td>
+      <td class="num">${fmtAmount(r.prev)}</td>
+      <td class="num">${fmtAmount(delta)}</td>
+      <td class="num">${pctStr}</td>
+    </tr>`;
+  }).join('');
+
+  // paired visual: horizontal current-vs-previous bars per line
+  const maxV = Math.max(...rows.map(r => Math.max(Math.abs(r.cur), Math.abs(r.prev))), 1);
+  const bars = rows.map(r => {
+    const curPct = Math.max(2, Math.round(Math.abs(r.cur) / maxV * 100));
+    const prevPct = Math.max(2, Math.round(Math.abs(r.prev) / maxV * 100));
+    return `
+      <div style="margin-bottom:12px;">
+        <div style="display:flex; justify-content:space-between; font-size:0.78rem; margin-bottom:4px;">
+          <span>${escHtml(lang === 'ar' ? r.ar : r.en)}</span>
+          <span style="font-family:var(--font-mono); color:var(--muted);">${fmtAmount(r.cur)} ← ${fmtAmount(r.prev)}</span>
+        </div>
+        <div style="height:9px; background:var(--surface-recessed); border-radius:5px; overflow:hidden;">
+          <div style="height:100%; width:${prevPct}%; background:#94A3B8; border-radius:5px;"></div>
+        </div>
+        <div style="height:9px; background:var(--surface-recessed); border-radius:5px; overflow:hidden; margin-top:3px;">
+          <div style="height:100%; width:${curPct}%; background:${kind === 'position' ? '#1E3A8A' : '#D95D39'}; border-radius:5px;"></div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  return `
+    <div class="card" style="margin-bottom:16px;">
+      <table class="stmt-table">
+        <thead><tr>
+          <th>${t('stmt.line')}</th>
+          <th class="num">${t('stmt.current')}</th>
+          <th class="num">${t('stmt.previous')}</th>
+          <th class="num">${t('yoy.variance')}</th>
+          <th class="num">%</th>
+        </tr></thead>
+        <tbody>${trs}</tbody>
+      </table>
+    </div>
+    <div class="panel-card">
+      <div class="panel-head">
+        <span class="panel-title">${lang === 'ar' ? 'العرض البصري للمقارنة' : 'COMPARISON VISUAL'}</span>
+        <div class="chart-legend">
+          <span class="legend-item"><i class="legend-sq gray"></i>${lang === 'ar' ? 'الفترة السابقة' : 'PREVIOUS'}</span>
+          <span class="legend-item"><i class="legend-sq dark"></i>${lang === 'ar' ? 'الفترة الحالية' : 'CURRENT'}</span>
+        </div>
+      </div>
+      <div style="padding:14px 4px;">${bars}</div>
+    </div>
+  `;
+}
+
 function renderNotes(s) {
+  // v8: 21 notes (computed once per hydration in app.js → state.notes),
+  // with the Note 5 fixed-assets roll-forward schedule.
+  const notes = (typeof window !== 'undefined' && window.__mizanNotes)
+    ? window.__mizanNotes : [];
+  if (!notes.length) return '';
   let html = '';
-  for (const [key, note] of Object.entries(s.notes)) {
+  for (const note of notes) {
     const title = lang === 'ar' ? note.ar : note.en;
-    const rows = note.items.map(i => `<tr><td class="num code">${escHtml(i.code)}</td>
-      <td>${escHtml(i.name)}</td><td class="num">${fmtAmount(i.balance)}</td></tr>`).join('');
-    html += `<div class="card"><h3>${escHtml(title)}</h3>
-      <table class="stmt-table"><thead><tr><th>${t('stmt.account')}</th><th>${t('stmt.line')}</th><th class="num">${t('stmt.current')}</th></tr></thead>
-      <tbody>${rows}</tbody></table></div>`;
+    let inner = '';
+    if (note.schedule) {
+      const sched = note.schedule;
+      const th = (ar, en) => `<th class="num">${lang === 'ar' ? ar : en}</th>`;
+      inner = `
+        <table class="stmt-table">
+          <thead><tr><th>${lang === 'ar' ? 'فئة الأصول' : 'Asset class'}</th>
+            ${th('تكلفة أول المدة', 'Opening cost')}${th('إضافات', 'Additions')}${th('مبيعات/استبعاد', 'Disposals')}
+            ${th('التكلفة نهاية المدة', 'Closing cost')}${th('مجمع الإهلاك أول المدة', 'Opening depr.')}
+            ${th('إهلاك الفترة', 'Period depr.')}${th('إهلاك الاستبعاد', 'Depr. disposals')}
+            ${th('مجمع الإهلاك نهاية المدة', 'Closing depr.')}${th('صافي القيمة الدفترية', 'Net book value')}
+          </tr></thead>
+          <tbody>
+            ${sched.rows.map(r => `<tr>
+              <td>${escHtml(lang === 'ar' ? r.cls.ar : r.cls.en)}</td>
+              <td class="num">${fmtAmount(r.openingCost)}</td><td class="num">${fmtAmount(r.additions)}</td>
+              <td class="num">${fmtAmount(r.disposals)}</td><td class="num">${fmtAmount(r.closingCost)}</td>
+              <td class="num">${fmtAmount(r.openingDep)}</td><td class="num">${fmtAmount(r.periodDepreciation)}</td>
+              <td class="num">${fmtAmount(r.depDisposals)}</td><td class="num">${fmtAmount(r.closingDep)}</td>
+              <td class="num">${fmtAmount(r.netBookValue)}</td>
+            </tr>`).join('')}
+            <tr class="grand-row">
+              <td>${escHtml(lang === 'ar' ? sched.total.cls.ar : sched.total.cls.en)}</td>
+              <td class="num">${fmtAmount(sched.total.openingCost)}</td><td class="num">${fmtAmount(sched.total.additions)}</td>
+              <td class="num">${fmtAmount(sched.total.disposals)}</td><td class="num">${fmtAmount(sched.total.closingCost)}</td>
+              <td class="num">${fmtAmount(sched.total.openingDep)}</td><td class="num">${fmtAmount(sched.total.periodDepreciation)}</td>
+              <td class="num">${fmtAmount(sched.total.depDisposals)}</td><td class="num">${fmtAmount(sched.total.closingDep)}</td>
+              <td class="num">${fmtAmount(sched.total.netBookValue)}</td>
+            </tr>
+          </tbody>
+        </table>`;
+    } else if (note.breakdown) {
+      inner = `<table class="stmt-table"><tbody>
+        ${note.breakdown.map(b => `<tr>
+          <td>${escHtml(lang === 'ar' ? b.ar : b.en)}</td>
+          <td class="num">${fmtAmount(b.cur)}</td><td class="num">${fmtAmount(b.prev)}</td>
+        </tr>`).join('')}
+        <tr class="total-row"><td>${lang === 'ar' ? 'الإجمالي' : 'Total'}</td>
+          <td class="num">${fmtAmount(note.current)}</td><td class="num">${fmtAmount(note.previous)}</td></tr>
+      </tbody></table>`;
+    } else if (note.items && note.items.length) {
+      inner = `<table class="stmt-table"><thead><tr>
+        <th>${t('stmt.account')}</th><th>${t('stmt.line')}</th>
+        <th class="num">${t('stmt.current')}</th><th class="num">${t('stmt.previous')}</th>
+      </tr></thead><tbody>
+        ${note.items.map(i => `<tr><td class="num code">${escHtml(i.code)}</td>
+          <td>${escHtml(i.name)}</td>
+          <td class="num">${fmtAmount(i.balance)}</td><td class="num">${fmtAmount(i.prev)}</td></tr>`).join('')}
+        <tr class="total-row"><td colspan="2">${lang === 'ar' ? 'الإجمالي' : 'Total'}</td>
+          <td class="num">${fmtAmount(note.current)}</td><td class="num">${fmtAmount(note.previous)}</td></tr>
+      </tbody></table>`;
+    } else {
+      inner = `<p class="muted-note">${lang === 'ar' ? 'لا توجد أرصدة تحت هذا البند في الفترة الحالية.' : 'No balances under this line in the current period.'}</p>`;
+    }
+    html += `<div class="card"><h3>${escHtml(title)}</h3>${inner}</div>`;
   }
   return html;
 }

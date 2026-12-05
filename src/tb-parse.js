@@ -198,11 +198,18 @@ function findSignAnomalies(leaves) {
   const otherAnomalies = [];
   // Top-level family sign convention: 1 assets / 5 uses positive; 2, 3, 4 negative.
   const familiesExpectPositive = c => c.startsWith('1') || c.startsWith('5') || c.startsWith('6');
+  // v8 mixed-sign families: these accounts legitimately carry both debit
+  // (positive) and credit (negative) balances and split into separate
+  // statement lines — never flagged as anomalies
+  const v8MixedSign = c =>
+    ['1111', '1112', '112', '211', '212', '216', '218', '219'].some(p => c.startsWith(p));
   for (const l of leaves) {
     if (!l.code) continue;
     const isCashFamily = l.code.startsWith('111');
     if (isCashFamily && l.balance < -tol0()) {
       overdraftCandidates.push({ code: l.code, name: l.name, balance: l.balance });
+    } else if (v8MixedSign(l.code)) {
+      continue;
     } else if ((familiesExpectPositive(l.code) && l.balance < -tol0()) ||
                (!familiesExpectPositive(l.code) && l.balance > tol0())) {
       otherAnomalies.push({ code: l.code, name: l.name, balance: l.balance });

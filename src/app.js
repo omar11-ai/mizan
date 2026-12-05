@@ -564,6 +564,8 @@ function hydrateReportIntoState(tb, fileName, shouldPersist) {
   state.ratios = computeRatios(state.statements, state.summary, state.settings, tb);
   state.yoy = computeYoY(state.statements, tb, state.settings);
   state.verification = runVerification(state);
+  state.notes = buildNotes(state.statements, tb, lang);
+  window.__mizanNotes = state.notes;
   state.substmt = 'position';
   state.fileName = fileName;
   if (!state.period) state.period = extractPeriodFromFilename(fileName);
@@ -657,6 +659,7 @@ if (typeof buildStatements === 'undefined' && typeof require !== 'undefined') {
   var { computeRatios } = require('./ratios.js');
   var { defaultSettings } = require('./settings.js');
   var { computeYoY, yoyReason, yoySolution } = require('./yoy.js');
+  var { buildNotes } = require('./notes.js');
   var { downloadExcel } = require('./excel-export.js');
   var { runVerification } = require('./verification.js');
   var { fingerprintTB, diffTBs } = require('./fingerprint.js');

@@ -1,28 +1,31 @@
 // Executive summary: key figures, expense health verdict, break-even revenue.
-// Implements prd.md > Executive Summary & Break-even and spec.md >
-// Statement & Ratio Formulas (break-even rules). Pure deterministic logic.
+// v8 income model: directCosts (purchases + operating) vs below-gross
+// expenses (admin + advertising + financing). Pure deterministic logic.
 
 function buildSummary(statements) {
   const i = statements.income;
   const p = statements.position;
 
-  // ---- key figures ----
+  // ---- key figures (8 executive KPIs, spec v8) ----
   const keyFigures = {
-    revenue: i.revenue,
-    netProfit: i.netProfit,
     totalAssets: p.totalAssets,
-    equity: p.sections.equity.current,
+    totalLiabilities: p.totalLiabilities,
+    equity: p.totalEquity,
     currentAssets: p.sections.currentAssets.current,
     currentLiabilities: p.sections.currentLiabilities.current,
-    cash: p.lines.filter(l => l.key === 'cash' || l.key === 'cashbox' || l.key === 'banks')
+    revenue: i.revenue,
+    totalExpenses: i.totalUses,
+    grossProfit: i.grossProfit,
+    netProfit: i.netProfit,
+    cash: p.lines.filter(l => l.key === 'banks')
       .reduce((a, l) => a + l.cur, 0),
     receivables: (p.lines.find(l => l.key === 'receivables') || { cur: 0 }).cur,
-    totalExpenses: i.purchases + i.adminExpenses + i.operatingExpenses
-      + i.depreciation + i.otherUses + i.openingInventory,
+    wip: (p.lines.find(l => l.key === 'wip') || { cur: 0 }).cur,
+    loans_lt: (p.lines.find(l => l.key === 'loans_lt') || { cur: 0 }).cur,
+    directCosts: i.directCosts,
   };
 
   // ---- expense health (plain-language verdict) ----
-  // Deterministic rules: expense ratio vs revenue, with bands.
   let expenseHealth;
   const expenseRatio = keyFigures.revenue > 0
     ? keyFigures.totalExpenses / keyFigures.revenue : null;
@@ -36,14 +39,10 @@ function buildSummary(statements) {
     expenseHealth = { status: 'issue', ratio: expenseRatio };
   }
 
-  // ---- break-even revenue (board indicator) ----
-  // Fixed costs = admin & general expenses + depreciation (spec formula).
-  // Break-even revenue = fixed costs / gross margin ratio, where gross
-  // margin = (revenue − purchases) / revenue. Fall back to fixed costs /
-  // (1 − expense-to-revenue) when the margin is unreliable (≤ 0).
-  const fixedCosts = i.adminExpenses + i.depreciation;
+  // ---- break-even revenue ----
+  const fixedCosts = i.adminExpenses + i.advertising + i.financing;
   const grossMargin = keyFigures.revenue > 0
-    ? (keyFigures.revenue - i.purchases) / keyFigures.revenue : null;
+    ? i.grossProfit / keyFigures.revenue : null;
   let breakEvenRevenue;
   if (keyFigures.revenue === 0) {
     breakEvenRevenue = { status: 'uncoverable', requiredRevenue: null, fixedCosts };
@@ -55,7 +54,6 @@ function buildSummary(statements) {
       gap: keyFigures.revenue - fixedCosts / grossMargin,
     };
   } else {
-    // margin unreliable (≤ 5%): fallback formula
     const denom = 1 - expenseRatio;
     breakEvenRevenue = denom > 0.05
       ? { status: 'computed', fixedCosts, requiredRevenue: fixedCosts / denom, grossMargin, gap: keyFigures.revenue - fixedCosts / denom, fallback: true }

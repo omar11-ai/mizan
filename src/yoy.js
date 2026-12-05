@@ -4,23 +4,15 @@
 // leaves, and a paired solution. Implements spec.md >
 // Period-over-Period (YoY) Analysis Rules.
 
-// Lines included in the YoY analysis (key figures + major statement lines).
-// Line-label overrides for the Comparison sheet (round 9): banks shown
-// gross of the separately-listed overdraft must say so, and a net line
-// saves the reader from adding gross + overdraft.
-const COMPARISON_LABELS = {
-  banks: { ar: 'البنوك (إجمالي قبل المكشوف)', en: 'Banks (gross of overdraft)' },
-};
-const COMPARISON_EXTRA = {
-  banks_net: { ar: 'صافي البنوك (بعد المكشوف)', en: 'Net banks (after overdraft)', base: 'banks' },
-};
-
+// Lines included in the YoY analysis — v8 statement line keys.
 const YOY_LINES = [
   // position lines by key
-  'cash', 'banks', 'receivables', 'wip', 'inventory', 'inv_re', 'inv_funds',
-  'fixed_assets', 'inv_sub', 'intangibles', 'suppliers', 'related', 'loans_lt', 'overdraft', 'net_profit',
+  'banks', 'receivables', 'wip', 'other_debit', 'fixed_assets', 'inv_re',
+  'inv_funds', 'related_dr', 'suppliers', 'overdraft', 'other_credit',
+  'related_cr', 'loans_lt', 'emp_prov', 'inv_loss', 'net_profit',
   // income lines by key
-  'revenue', 'purchases', 'admin_exp', 'op_exp', 'depreciation',
+  'revenue', 'rent_rev', 'other_rev', 'purchases', 'op_exp', 'admin_exp',
+  'advertising', 'financing',
 ];
 
 // Fixed per-line-type context phrases and solutions (bilingual). Keyed by
@@ -104,30 +96,12 @@ function computeYoY(statements, tb, settings) {
         .slice(0, 3);
     }
 
-    const labelOv = COMPARISON_LABELS[line.key];
-  rows.push({
-    key: line.key, ar: (labelOv ? labelOv.ar : line.ar), en: (labelOv ? labelOv.en : line.en),
+    rows.push({
+      key: line.key, ar: line.ar, en: line.en,
       current: cur, previous: prev,
       varianceAbs, variancePct, status, topMovers,
       materiality,
     });
-  }
-  // net banks row (round 9): banks gross − overdraft, so the reader cannot
-  // double-count the overdraft shown separately
-  const banksRow = rows.find(r => r.key === 'banks');
-  const odRow = rows.find(r => r.key === 'overdraft');
-  if (banksRow && odRow) {
-    const net = { ...banksRow,
-      key: 'banks_net',
-      ar: COMPARISON_EXTRA.banks_net.ar, en: COMPARISON_EXTRA.banks_net.en,
-      current: banksRow.current - odRow.current,
-      previous: banksRow.previous - odRow.previous,
-    };
-    net.varianceAbs = net.current - net.previous;
-    net.variancePct = net.previous !== 0 ? net.varianceAbs / Math.abs(net.previous) : null;
-    net.topMovers = [];
-    const idx = rows.findIndex(r => r.key === 'overdraft');
-    rows.splice(idx + 1, 0, net);
   }
   // -0.00 normalization (round 9): prior-period zeros must print 0.00, never
   // negative zero
@@ -139,15 +113,14 @@ function computeYoY(statements, tb, settings) {
   return rows;
 }
 
-// Leaf-level changes under the line's account family, using the mapping.
+// Leaf-level changes under the line's account family, using the v8 mapping.
 function leafMoversFor(line, tb) {
-  // MAPPING_RULES is a classic-script global; under Node, require it.
-  const rules = (typeof MAPPING_RULES !== 'undefined')
-    ? MAPPING_RULES
-    : (require('./mapping.js') || {}).MAPPING_RULES || [];
-  const rule = rules.find(r => r.line === line.key);
-  if (!rule) return [];
-  const leaves = tb.leaves.filter(l => l.code.startsWith(rule.prefix));
+  const m8 = (typeof FAMILY !== 'undefined')
+    ? { FAMILY }
+    : require('./mapping.js');
+  const prefixes = m8.FAMILY[line.key] || m8.FAMILY[line.key + '_pos']
+    || m8.FAMILY[line.key + '_neg'] || [];
+  const leaves = tb.leaves.filter(l => prefixes.some(p => l.code.startsWith(p)));
   return leaves
     .map(l => ({ code: l.code, name: l.name, change: l.balance - l.prev, prev: l.prev }))
     .filter(m => Math.abs(m.change) > 0.005);

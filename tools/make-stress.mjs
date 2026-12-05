@@ -30,12 +30,12 @@ bank.prev = 50000; bank.balance = -200000;
 
 // case 4: isolate exact-threshold movers
 // fixed-assets line: only 1214 nonzero → exactly +10% on the line
-for (const p of ['1211', '1213', '1215']) {
+for (const p of ['1211', '1213', '1214']) {
   for (const r of rows) if (r.leaf && r.code.startsWith(p)) { r.prev = 0; r.balance = 0; }
 }
 const fa = leaf(EDGE_CASES.watchLeaf);
 fa.prev = 100000; fa.balance = 110000; // exactly +10% on the line
-// subsidiaries line (single leaf 1221): exactly +30%
+// investment properties (single leaf 1241): exactly +30%
 const inv = leaf(EDGE_CASES.issueLeaf);
 inv.prev = 100000; inv.balance = 130000; // exactly +30% on the line
 
