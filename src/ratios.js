@@ -8,7 +8,7 @@
 // AI service.
 //
 // Spec v8 > RATIOS & BANK LEVERAGE:
-//   Activity: معدل دوران المخزون/أعمال تحت التنفيذ (COGS/WIP),
+//   Activity: معدل دوران المخزون/أعمال تحت التنفيذ (purchases/WIP),
 //             فترة تحصيل الذمم المدينة ((Debit AR / Revenue) × 365)
 //   Bank leverage: Debt-to-Assets (≤65%), Debt-to-Equity (≤2.00x),
 //             Equity Multiplier (≤3.00x), LT Debt/Equity (≤1.50x)
@@ -45,7 +45,7 @@ const RATIO_SECTIONS = [
       {
         key: 'wip_turnover', dir: 'up',
         ar: 'معدل دوران المخزون / أعمال تحت التنفيذ', en: 'Inventory / WIP turnover',
-        formulaAr: 'تكلفة النشاط والمشتريات ÷ أعمال تحت التنفيذ', formulaEn: 'COGS ÷ WIP',
+        formulaAr: 'تكلفة النشاط والمشتريات ÷ أعمال تحت التنفيذ', formulaEn: 'Cost of activity & purchases ÷ WIP',
         benchmark: 0.5, fmt: 'x',
       },
       {
@@ -236,10 +236,10 @@ function narrativeFor(def, status, actual, prior, bench, fig, figPrev, lang) {
       break;
 
     case 'wip_turnover':
-      issueAr = `تكلفة النشاط والمشتريات (${fmtM(fig.cogs)} ريال) مقابل أعمال تحت التنفيذ (${fmtM(fig.wip)} ريال) بدوران ${fmtX(actual)}x — أي أن WIP يتجدد كل ${(12 / (actual || 1)).toFixed(1)} شهراً تقريباً${priorClauseAr(actual, prior, f)}، مقابل معيار ${fmtX(bench)}x. ${ok
+      issueAr = `تكلفة النشاط والمشتريات (${fmtM(fig.purchases)} ريال) مقابل أعمال تحت التنفيذ (${fmtM(fig.wip)} ريال) بدوران ${fmtX(actual)}x — أي أن WIP يتجدد كل ${(12 / (actual || 1)).toFixed(1)} شهراً تقريباً${priorClauseAr(actual, prior, f)}، مقابل معيار ${fmtX(bench)}x. ${ok
         ? 'رأس المال العامل يتحول بمعدل كافٍ يخدم دورة التشغيل.'
-        : `رأس مال مجمّد بمقدار ${fmtM(fig.wip)} ريال في أعمال تحت التنفيذ — كل بطء 0.1x في الدوران يعطل ${fmtM((fig.wip * 0.1).toFixed(0))} ريال تقريباً من التدفق.`}`;
-      issueEn = `COGS (${fmtM(fig.cogs)}) against WIP (${fmtM(fig.wip)}) gives a turnover of ${fmtX(actual)}x — WIP renews roughly every ${(12 / (actual || 1)).toFixed(1)} months${priorClauseEn(actual, prior, f)}, vs the ${fmtX(bench)}x benchmark. ${ok
+        : `رأس مال مجمّد بمقدار ${fmtM(fig.wip)} ريال في أعمال تحت التنفيذ — كل بطء 0.1x في الدوران يعطل ${fmtM(fig.wip * 0.1)} ريال تقريباً من التدفق.`}`;
+      issueEn = `Activity cost and purchases (${fmtM(fig.purchases)}) against WIP (${fmtM(fig.wip)}) gives a turnover of ${fmtX(actual)}x — WIP renews roughly every ${(12 / (actual || 1)).toFixed(1)} months${priorClauseEn(actual, prior, f)}, vs the ${fmtX(bench)}x benchmark. ${ok
         ? 'Working capital cycles fast enough to serve operations.'
         : `${fmtM(fig.wip)} of capital is locked in WIP — each 0.1x of slower turnover idles roughly ${fmtM(fig.wip * 0.1)} of flow.`}`;
       break;
@@ -510,6 +510,8 @@ function computeRatios(statements, summary, settings, tb) {
     const liab = isCur ? p.totalLiabilities : p.totalLiabilitiesPrev;
     const rev = isCur ? inc.revenue : inc.revenuePrev;
     const cogs = isCur ? inc.directCosts : inc.prevDirectCosts;
+    // v8 label "تكلفة النشاط والمشتريات" is the purchases line (17), not full direct costs
+    const purchases = isCur ? inc.purchases : inc.prev.purchases;
     const ar = isCur ? lineCur('receivables').cur : lineCur('receivables').prev;
     const wip = isCur ? lineCur('wip').cur : lineCur('wip').prev;
     const loans = isCur ? lineCur('loans_lt').cur : lineCur('loans_lt').prev;
@@ -521,7 +523,7 @@ function computeRatios(statements, summary, settings, tb) {
     const belowGross = isCur ? inc.belowGross : inc.prevBelowGross;
     const totalUses = isCur ? inc.totalUses : (inc.prevDirectCosts + inc.prevBelowGross);
     return {
-      ca, cl, ncl, ta, eq, liab, rev, cogs, ar, wip, loans, cash,
+      ca, cl, ncl, ta, eq, liab, rev, cogs, purchases, ar, wip, loans, cash,
       overdraft, invRe, grossProfit, netProfit, belowGross, totalUses,
     };
   };
@@ -533,7 +535,7 @@ function computeRatios(statements, summary, settings, tb) {
     // v8 strict quick ratio: (cash & banks + receivables) / current liabilities
     quick_ratio: f.cl > 0 ? (f.cash + f.ar) / f.cl : null,
     cash_ratio: f.cl > 0 ? f.cash / f.cl : null,
-    wip_turnover: f.wip > 0 ? f.cogs / f.wip : null,
+    wip_turnover: f.wip > 0 ? f.purchases / f.wip : null,
     collection_days: f.rev > 0 ? (f.ar / f.rev) * 365 : null,
     debt_to_assets: f.ta > 0 ? f.liab / f.ta : null,
     debt_to_equity: f.eq !== 0 ? f.liab / Math.abs(f.eq) : null,
