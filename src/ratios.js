@@ -131,7 +131,7 @@ const RATIO_DEFS = RATIO_SECTIONS.flatMap(s => s.ratios);
 // ============================================================================
 
 const fmtX = v => (Number.isFinite(v) ? v.toFixed(2) : '—');
-const fmtPct = v => (Number.isFinite(v) ? (v * 100).toFixed(1) : '—');
+const _fmtRatioPct = v => (Number.isFinite(v) ? (v * 100).toFixed(1) : '—');
 const fmtDays = v => (Number.isFinite(v) ? String(Math.round(v)) : '—');
 const fmtM = v => {
   if (!Number.isFinite(v)) return '—';
@@ -144,7 +144,7 @@ const fmtM = v => {
 const fmtFull = v => new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(v);
 
 // value formatted per the ratio's own unit
-const fmtBy = (v, f) => f === 'pct' ? fmtPct(v) + '%' : f === 'days' ? fmtDays(v) : fmtX(v) + 'x';
+const fmtBy = (v, f) => f === 'pct' ? _fmtRatioPct(v) + '%' : f === 'days' ? fmtDays(v) : fmtX(v) + 'x';
 
 // trend clause comparing current vs prior, e.g. "ارتفاعاً من 2.60x في الفترة السابقة"
 const trendAr = (cur, prev, f) => {
@@ -214,21 +214,21 @@ function narrativeFor(def, status, actual, prior, bench, fig, figPrev, lang) {
       break;
 
     case 'quick_ratio':
-      issueAr = `الأصول السريعة (نقد وبنوك ${fmtM(fig.cash)} ريال + عملاء ${fmtM(fig.ar)} ريال = ${fmtM(fig.cash + fig.ar)} ريال) تغطي ${fmtPct(actual)}% من الخصوم المتداولة (${fmtM(fig.cl)} ريال) بنسبة ${fmtX(actual)}x مقابل معيار ${fmtX(bench)}x${priorClauseAr(actual, prior, f)}. ${ok
+      issueAr = `الأصول السريعة (نقد وبنوك ${fmtM(fig.cash)} ريال + عملاء ${fmtM(fig.ar)} ريال = ${fmtM(fig.cash + fig.ar)} ريال) تغطي ${_fmtRatioPct(actual)}% من الخصوم المتداولة (${fmtM(fig.cl)} ريال) بنسبة ${fmtX(actual)}x مقابل معيار ${fmtX(bench)}x${priorClauseAr(actual, prior, f)}. ${ok
         ? 'الاعتماد على النقد والذمم المدينة كافٍ لسداد الالتزامات الفورية دون المخزون.'
         : `ضغط سيولة من الدفعات المقدمة للموردين وأعمال تحت التنفيذ (${fmtM(fig.wip)} ريال) المطلوب تحويلها لتحصيل سريع — يلزم تعزيز سريع بمقدار ${fmtM((bench * fig.cl) - (fig.cash + fig.ar))} ريال.`}`;
-      issueEn = `Quick assets (cash & banks ${fmtM(fig.cash)} + receivables ${fmtM(fig.ar)} = ${fmtM(fig.cash + fig.ar)}) cover ${fmtPct(actual)}% of current liabilities (${fmtM(fig.cl)}) at ${fmtX(actual)}x vs the ${fmtX(bench)}x benchmark${priorClauseEn(actual, prior, f)}. ${ok
+      issueEn = `Quick assets (cash & banks ${fmtM(fig.cash)} + receivables ${fmtM(fig.ar)} = ${fmtM(fig.cash + fig.ar)}) cover ${_fmtRatioPct(actual)}% of current liabilities (${fmtM(fig.cl)}) at ${fmtX(actual)}x vs the ${fmtX(bench)}x benchmark${priorClauseEn(actual, prior, f)}. ${ok
         ? 'Cash and receivables are sufficient to settle immediate obligations without relying on inventory.'
         : `Liquidity pressure from supplier advances and WIP (${fmtM(fig.wip)}) that must convert to cash — a ${fmtM((bench * fig.cl) - (fig.cash + fig.ar))} boost is required.`}`;
       break;
 
     case 'cash_ratio':
-      issueAr = `النقد والبنوك (${fmtM(fig.cash)} ريال) يغطي ${fmtPct(actual)}% من الخصوم المتداولة (${fmtM(fig.cl)} ريال) بنسبة ${fmtX(actual)}x — ${meetsAr('up', ok)} البنكي ${fmtPct(bench)}%${priorClauseAr(actual, prior, f)}. ${ok
+      issueAr = `النقد والبنوك (${fmtM(fig.cash)} ريال) يغطي ${_fmtRatioPct(actual)}% من الخصوم المتداولة (${fmtM(fig.cl)} ريال) بنسبة ${fmtX(actual)}x — ${meetsAr('up', ok)} البنكي ${_fmtRatioPct(bench)}%${priorClauseAr(actual, prior, f)}. ${ok
         ? (overdraft > 0
           ? `التغطية النقدية مريحة مع مراعاة سحب مكشوف قائم بمقدار ${fmtM(overdraft)} ريال.`
           : 'التغطية النقدية الفورية مريحة.')
         : `الفجوة النقدية الفورية ${fmtM((bench * fig.cl) - fig.cash)} ريال لبلوغ الحد الأدنى للتغطية الفورية.`}`;
-      issueEn = `Cash & banks (${fmtM(fig.cash)}) cover ${fmtPct(actual)}% of current liabilities (${fmtM(fig.cl)}) at ${fmtX(actual)}x — ${meetsEn('up', ok)} of ${fmtPct(bench)}%${priorClauseEn(actual, prior, f)}. ${ok
+      issueEn = `Cash & banks (${fmtM(fig.cash)}) cover ${_fmtRatioPct(actual)}% of current liabilities (${fmtM(fig.cl)}) at ${fmtX(actual)}x — ${meetsEn('up', ok)} of ${_fmtRatioPct(bench)}%${priorClauseEn(actual, prior, f)}. ${ok
         ? (overdraft > 0
           ? `Cash coverage is comfortable noting an outstanding overdraft of ${fmtM(overdraft)}.`
           : 'Immediate cash coverage is comfortable.')
@@ -245,21 +245,21 @@ function narrativeFor(def, status, actual, prior, bench, fig, figPrev, lang) {
       break;
 
     case 'collection_days':
-      issueAr = `الذمم المدينة (${fmtM(fig.ar)} ريال) تمثل ${fmtPct(fig.rev > 0 ? fig.ar / fig.rev : null)}% من الإيرادات (${fmtM(fig.rev)} ريال) بفترة تحصيل ${fmtDays(actual)} يوماً${priorClauseAr(actual, prior, f)}، مقابل حد ${fmtDays(bench)} يوماً — ${meetsAr('down', ok)}. ${ok
+      issueAr = `الذمم المدينة (${fmtM(fig.ar)} ريال) تمثل ${_fmtRatioPct(fig.rev > 0 ? fig.ar / fig.rev : null)}% من الإيرادات (${fmtM(fig.rev)} ريال) بفترة تحصيل ${fmtDays(actual)} يوماً${priorClauseAr(actual, prior, f)}، مقابل حد ${fmtDays(bench)} يوماً — ${meetsAr('down', ok)}. ${ok
         ? 'دورة التحصيل تسمح بتمويل التشغيل دون ضغط.'
         : `تأخر التحصيل ${fmtDays(actual - bench)} يوماً عن الحد يجمّد نقدية تقديرية ${fmtM((fig.ar / 365) * (actual - bench))} ريال.`}`;
-      issueEn = `Receivables (${fmtM(fig.ar)}) equal ${fmtPct(fig.rev > 0 ? fig.ar / fig.rev : null)}% of revenue (${fmtM(fig.rev)}) with a ${fmtDays(actual)}-day collection period${priorClauseEn(actual, prior, f)}, against the ${fmtDays(bench)}-day limit — ${meetsEn('down', ok)}. ${ok
+      issueEn = `Receivables (${fmtM(fig.ar)}) equal ${_fmtRatioPct(fig.rev > 0 ? fig.ar / fig.rev : null)}% of revenue (${fmtM(fig.rev)}) with a ${fmtDays(actual)}-day collection period${priorClauseEn(actual, prior, f)}, against the ${fmtDays(bench)}-day limit — ${meetsEn('down', ok)}. ${ok
         ? 'The collection cycle funds operations without pressure.'
         : `Collecting ${fmtDays(actual - bench)} days beyond the limit freezes an estimated ${fmtM((fig.ar / 365) * (actual - bench))} of cash.`}`;
       break;
 
     case 'debt_to_assets':
-      issueAr = `إجمالي الالتزامات (${fmtM(fig.liab)} ريال) يمول ${fmtPct(actual)}% من إجمالي الأصول (${fmtM(fig.ta)} ريال) مقابل سقف ${fmtPct(bench)}%${priorClauseAr(actual, prior, f)} — ${meetsAr('down', ok)} بهامش ${fmtPct(bench - actual)}%. ${ok
+      issueAr = `إجمالي الالتزامات (${fmtM(fig.liab)} ريال) يمول ${_fmtRatioPct(actual)}% من إجمالي الأصول (${fmtM(fig.ta)} ريال) مقابل سقف ${_fmtRatioPct(bench)}%${priorClauseAr(actual, prior, f)} — ${meetsAr('down', ok)} بهامش ${_fmtRatioPct(bench - actual)}%. ${ok
         ? 'هيكل التمويل يحقق الملاءة المطلوبة وفق سياسات الائتمان.'
         : (watch
           ? `تجاوز تقديري ${fmtM((actual - bench) * fig.ta)} ريال من الالتزامات فوق الحد البنكي — متابعة قبل أي اقتراض جديد.`
           : `التمويل مثقل بالاقتراض: يلزم خفض الالتزامات أو زيادة الأصول بمقدار ${fmtM((actual - bench) * fig.ta)} ريال لبلوغ السقف.`)}`;
-      issueEn = `Total liabilities (${fmtM(fig.liab)}) fund ${fmtPct(actual)}% of total assets (${fmtM(fig.ta)}) against the ${fmtPct(bench)}% ceiling${priorClauseEn(actual, prior, f)} — ${meetsEn('down', ok)} with a ${fmtPct(bench - actual)}% margin. ${ok
+      issueEn = `Total liabilities (${fmtM(fig.liab)}) fund ${_fmtRatioPct(actual)}% of total assets (${fmtM(fig.ta)}) against the ${_fmtRatioPct(bench)}% ceiling${priorClauseEn(actual, prior, f)} — ${meetsEn('down', ok)} with a ${_fmtRatioPct(bench - actual)}% margin. ${ok
         ? 'The funding structure meets the required solvency under credit policy.'
         : (watch
           ? `Roughly ${fmtM((actual - bench) * fig.ta)} of liabilities sit above the bank ceiling — monitor before any new borrowing.`
@@ -268,10 +268,10 @@ function narrativeFor(def, status, actual, prior, bench, fig, figPrev, lang) {
 
     case 'debt_to_equity':
       issueAr = `كل ريال حقوق ملكية (${fmtM(fig.eq)} ريال) يقابله ${fmtX(actual)} ريال التزامات مقابل معيار ${fmtX(bench)}x${priorClauseAr(actual, prior, f)} — ${meetsAr('down', ok)} بفارق ${(bench - actual).toFixed(2)}x. ${ok
-        ? `الاعتماد على الاقتراض محدود: حقوق الملكية تغطي ${fmtPct(fig.eq / (fig.eq + fig.liab))}% من هيكل التمويل.`
+        ? `الاعتماد على الاقتراض محدود: حقوق الملكية تغطي ${_fmtRatioPct(fig.eq / (fig.eq + fig.liab))}% من هيكل التمويل.`
         : `الفجوة ${fmtM((actual - bench) * Math.abs(fig.eq))} ريال من حقوق الملكية (أو خفض مكافئ في الالتزامات) لإعادة المديونية للحد البنكي.`}`;
       issueEn = `Every riyal of equity (${fmtM(fig.eq)}) carries ${fmtX(actual)} of liabilities vs the ${fmtX(bench)}x benchmark${priorClauseEn(actual, prior, f)} — ${meetsEn('down', ok)} by ${(bench - actual).toFixed(2)}x. ${ok
-        ? `Reliance on borrowing is contained: equity funds ${fmtPct(fig.eq / (fig.eq + fig.liab))}% of the structure.`
+        ? `Reliance on borrowing is contained: equity funds ${_fmtRatioPct(fig.eq / (fig.eq + fig.liab))}% of the structure.`
         : `A ${fmtM((actual - bench) * Math.abs(fig.eq))} equity injection (or equivalent liability reduction) restores the bank limit.`}`;
       break;
 
@@ -298,21 +298,21 @@ function narrativeFor(def, status, actual, prior, bench, fig, figPrev, lang) {
       break;
 
     case 'gross_margin':
-      issueAr = `مجمل الربح ${fmtM(fig.grossProfit)} ريال من إيرادات ${fmtM(fig.rev)} ريال بهامش ${fmtPct(actual)}%${priorClauseAr(actual, prior, f)} — ${meetsAr('up', ok)} البنكي ${fmtPct(bench)}% بـ ${gapMultAr(actual, bench)}x من قيمته. ${ok
+      issueAr = `مجمل الربح ${fmtM(fig.grossProfit)} ريال من إيرادات ${fmtM(fig.rev)} ريال بهامش ${_fmtRatioPct(actual)}%${priorClauseAr(actual, prior, f)} — ${meetsAr('up', ok)} البنكي ${_fmtRatioPct(bench)}% بـ ${gapMultAr(actual, bench)}x من قيمته. ${ok
         ? `كل 100 ريال مبيعات تحقق ${fmtFull((fig.grossProfit / (fig.rev || 1)) * 100)} ريال قبل المصاريف — تسعير وتكلفة تحت السيطرة.`
-        : `تكلفة النشاط تستهلك ${fmtPct(1 - actual)}% من الإيراد; الوصول للمعيار يتطلب رفع الهامش ${fmtPct(bench - actual)} (نحو ${fmtM((bench - actual) * fig.rev)} ريال).`}`;
-      issueEn = `Gross profit of ${fmtM(fig.grossProfit)} on revenue of ${fmtM(fig.rev)} yields a ${fmtPct(actual)}% margin${priorClauseEn(actual, prior, f)} — ${meetsEn('up', ok)} of ${fmtPct(bench)}% at ${gapMultEn(actual, bench)}x its level. ${ok
+        : `تكلفة النشاط تستهلك ${_fmtRatioPct(1 - actual)}% من الإيراد; الوصول للمعيار يتطلب رفع الهامش ${_fmtRatioPct(bench - actual)} (نحو ${fmtM((bench - actual) * fig.rev)} ريال).`}`;
+      issueEn = `Gross profit of ${fmtM(fig.grossProfit)} on revenue of ${fmtM(fig.rev)} yields a ${_fmtRatioPct(actual)}% margin${priorClauseEn(actual, prior, f)} — ${meetsEn('up', ok)} of ${_fmtRatioPct(bench)}% at ${gapMultEn(actual, bench)}x its level. ${ok
         ? `Every 100 of sales earns ${fmtFull((fig.grossProfit / (fig.rev || 1)) * 100)} before expenses — pricing and cost are under control.`
-        : `Cost of activity consumes ${fmtPct(1 - actual)}% of revenue; meeting the benchmark needs a ${fmtPct(bench - actual)} margin lift (≈${fmtM((bench - actual) * fig.rev)}).`}`;
+        : `Cost of activity consumes ${_fmtRatioPct(1 - actual)}% of revenue; meeting the benchmark needs a ${_fmtRatioPct(bench - actual)} margin lift (≈${fmtM((bench - actual) * fig.rev)}).`}`;
       break;
 
     case 'net_margin':
-      issueAr = `صافي الربح ${fmtM(fig.netProfit)} ريال من إيرادات ${fmtM(fig.rev)} ريال بهامش ${fmtPct(actual)}%${priorClauseAr(actual, prior, f)} — ${meetsAr('up', ok)} المستهدف ${fmtPct(bench)}% بـ ${gapMultAr(actual, bench)}x من قيمته. ${ok
+      issueAr = `صافي الربح ${fmtM(fig.netProfit)} ريال من إيرادات ${fmtM(fig.rev)} ريال بهامش ${_fmtRatioPct(actual)}%${priorClauseAr(actual, prior, f)} — ${meetsAr('up', ok)} المستهدف ${_fmtRatioPct(bench)}% بـ ${gapMultAr(actual, bench)}x من قيمته. ${ok
         ? `ربحية صافية قوية تحافظ عليها المتابعة الدورية لأكبر بنود المصروف.`
         : (watch
           ? 'الهامش الصافي على الحد — ضبط المصاريف الإدارية والتمويلية قبل انعكاسه.'
           : `الوصول للمستهدف يتطلب تحسين النتيجة بمقدار ${fmtM((bench - actual) * fig.rev)} ريال (خفض مصاريف أو رفع إيراد مكافئ).`)}`;
-      issueEn = `Net profit of ${fmtM(fig.netProfit)} on revenue of ${fmtM(fig.rev)} gives a ${fmtPct(actual)}% margin${priorClauseEn(actual, prior, f)} — ${meetsEn('up', ok)} of the ${fmtPct(bench)}% target at ${gapMultEn(actual, bench)}x its level. ${ok
+      issueEn = `Net profit of ${fmtM(fig.netProfit)} on revenue of ${fmtM(fig.rev)} gives a ${_fmtRatioPct(actual)}% margin${priorClauseEn(actual, prior, f)} — ${meetsEn('up', ok)} of the ${_fmtRatioPct(bench)}% target at ${gapMultEn(actual, bench)}x its level. ${ok
         ? `Strong net profitability; keep periodic review of the largest expense lines.`
         : (watch
           ? 'Net margin is borderline — control admin and financing costs before they bite.'
@@ -320,19 +320,19 @@ function narrativeFor(def, status, actual, prior, bench, fig, figPrev, lang) {
       break;
 
     case 'roe':
-      issueAr = `صافي الربح ${fmtM(fig.netProfit)} ريال على حقوق ملكية ${fmtM(fig.eq)} ريال يحقق عائداً ${fmtPct(actual)}%${priorClauseAr(actual, prior, f)} — ${meetsAr('up', ok)} المستهدف ${fmtPct(bench)}% بـ ${gapMultAr(actual, bench)}x من قيمته. ${ok
+      issueAr = `صافي الربح ${fmtM(fig.netProfit)} ريال على حقوق ملكية ${fmtM(fig.eq)} ريال يحقق عائداً ${_fmtRatioPct(actual)}%${priorClauseAr(actual, prior, f)} — ${meetsAr('up', ok)} المستهدف ${_fmtRatioPct(bench)}% بـ ${gapMultAr(actual, bench)}x من قيمته. ${ok
         ? `كل 100 ريال ملكية تولد ${fmtFull((fig.netProfit / (Math.abs(fig.eq) || 1)) * 100)} ريال ربحاً سنوياً — جاذبية استثمارية محتفظ بها.`
         : `تحسين العائد يتطلب رفع النتيجة ${fmtM((bench - actual) * Math.abs(fig.eq))} ريال أو خفض قاعدة الملكية غير المُشغّلة.`}`;
-      issueEn = `Net profit of ${fmtM(fig.netProfit)} on equity of ${fmtM(fig.eq)} delivers a ${fmtPct(actual)}% return${priorClauseEn(actual, prior, f)} — ${meetsEn('up', ok)} of the ${fmtPct(bench)}% target at ${gapMultEn(actual, bench)}x its level. ${ok
+      issueEn = `Net profit of ${fmtM(fig.netProfit)} on equity of ${fmtM(fig.eq)} delivers a ${_fmtRatioPct(actual)}% return${priorClauseEn(actual, prior, f)} — ${meetsEn('up', ok)} of the ${_fmtRatioPct(bench)}% target at ${gapMultEn(actual, bench)}x its level. ${ok
         ? `Every 100 of equity generates ${fmtFull((fig.netProfit / (Math.abs(fig.eq) || 1)) * 100)} of annual profit — investment appeal retained.`
         : `Improving the return needs ${fmtM((bench - actual) * Math.abs(fig.eq))} more profit or redeploying idle equity.`}`;
       break;
 
     case 'expense_ratio':
-      issueAr = `إجمالي التكاليف والمصروفات ${fmtM(fig.totalUses)} ريال يستهلك ${fmtPct(actual)}% من الإيرادات (${fmtM(fig.rev)} ريال) مقابل حد ${fmtPct(bench)}%${priorClauseAr(actual, prior, f)} — ${meetsAr('down', ok)}. ${ok
+      issueAr = `إجمالي التكاليف والمصروفات ${fmtM(fig.totalUses)} ريال يستهلك ${_fmtRatioPct(actual)}% من الإيرادات (${fmtM(fig.rev)} ريال) مقابل حد ${_fmtRatioPct(bench)}%${priorClauseAr(actual, prior, f)} — ${meetsAr('down', ok)}. ${ok
         ? `كل 100 ريال إيراد يذهب ${fmtFull(actual * 100)} ريال تكاليف — كفاءة تشغيلية محترمة.`
         : `الفائض فوق الحد ${fmtM((actual - bench) * fig.rev)} ريال: أكبر بندي مصروف هما ${fmtM(fig.cogs)} ريال تكلفة نشاط و ${fmtM(fig.belowGross)} ريال مصاريف أخرى.`}`;
-      issueEn = `Total costs & expenses of ${fmtM(fig.totalUses)} consume ${fmtPct(actual)}% of revenue (${fmtM(fig.rev)}) vs the ${fmtPct(bench)}% ceiling${priorClauseEn(actual, prior, f)} — ${meetsEn('down', ok)}. ${ok
+      issueEn = `Total costs & expenses of ${fmtM(fig.totalUses)} consume ${_fmtRatioPct(actual)}% of revenue (${fmtM(fig.rev)}) vs the ${_fmtRatioPct(bench)}% ceiling${priorClauseEn(actual, prior, f)} — ${meetsEn('down', ok)}. ${ok
         ? `Every 100 of revenue spends ${fmtFull(actual * 100)} on costs — respectable operating efficiency.`
         : `${fmtM((actual - bench) * fig.rev)} above the ceiling: the two largest lines are ${fmtM(fig.cogs)} activity cost and ${fmtM(fig.belowGross)} other expenses.`}`;
       break;
@@ -371,11 +371,11 @@ function narrativeFor(def, status, actual, prior, bench, fig, figPrev, lang) {
 
     case 'cash_ratio':
       if (ok && overdraft > 0) {
-        solAr = `استخدام جزء من النقد الفائض لتسوية ${fmtM(overdraft)} ريال سحب على المكشوف مع الإبقاء على تغطية فورية لا تقل عن ${fmtPct(bench)}%.`;
-        solEn = `Use part of the excess cash to clear the ${fmtM(overdraft)} overdraft while keeping immediate coverage at or above ${fmtPct(bench)}%.`;
+        solAr = `استخدام جزء من النقد الفائض لتسوية ${fmtM(overdraft)} ريال سحب على المكشوف مع الإبقاء على تغطية فورية لا تقل عن ${_fmtRatioPct(bench)}%.`;
+        solEn = `Use part of the excess cash to clear the ${fmtM(overdraft)} overdraft while keeping immediate coverage at or above ${_fmtRatioPct(bench)}%.`;
       } else if (ok) {
-        solAr = `إبقاء حد أدنى نقدية يغطي ${fmtPct(bench)}% من الخصوم المتداولة (${fmtM(bench * fig.cl)} ريال) في خطة تدفق نقدي ربع سنوية.`;
-        solEn = `Hold a minimum cash floor of ${fmtPct(bench)}% of current liabilities (${fmtM(bench * fig.cl)}) in a quarterly cash-flow plan.`;
+        solAr = `إبقاء حد أدنى نقدية يغطي ${_fmtRatioPct(bench)}% من الخصوم المتداولة (${fmtM(bench * fig.cl)} ريال) في خطة تدفق نقدي ربع سنوية.`;
+        solEn = `Hold a minimum cash floor of ${_fmtRatioPct(bench)}% of current liabilities (${fmtM(bench * fig.cl)}) in a quarterly cash-flow plan.`;
       } else {
         solAr = `خطة تدفق نقدي أسبوعية وتحويل ${fmtM((bench * fig.cl) - fig.cash)} ريال من الاستثمارات قصيرة الأجل/تحصيلات سريعة لتغطية الفجوة الفورية.`;
         solEn = `A weekly cash-flow plan and converting ${fmtM((bench * fig.cl) - fig.cash)} from short-term investments/fast collections to cover the immediate gap.`;
@@ -404,11 +404,11 @@ function narrativeFor(def, status, actual, prior, bench, fig, figPrev, lang) {
 
     case 'debt_to_assets':
       if (ok) {
-        solAr = `الحد الأقصى للاقتراض الجديد دون كسر سقف ${fmtPct(bench)}% هو ${fmtM(bench * fig.ta - fig.liab)} ريال تقريباً — جدولته على تدفقات التشغيل.`;
-        solEn = `Maximum new borrowing before breaking the ${fmtPct(bench)}% ceiling is about ${fmtM(bench * fig.ta - fig.liab)} — schedule it against operating flows.`;
+        solAr = `الحد الأقصى للاقتراض الجديد دون كسر سقف ${_fmtRatioPct(bench)}% هو ${fmtM(bench * fig.ta - fig.liab)} ريال تقريباً — جدولته على تدفقات التشغيل.`;
+        solEn = `Maximum new borrowing before breaking the ${_fmtRatioPct(bench)}% ceiling is about ${fmtM(bench * fig.ta - fig.liab)} — schedule it against operating flows.`;
       } else {
-        solAr = `خفض الالتزامات أو زيادة الأصول (أرباح محتجزة/رأس مال) بمقدار ${fmtM((actual - bench) * fig.ta)} ريال، وإيقاف أي اقتراض جديد حتى عودة النسبة دون ${fmtPct(bench)}%.`;
-        solEn = `Reduce liabilities or grow assets (retained earnings/capital) by ${fmtM((actual - bench) * fig.ta)}, and freeze new borrowing until the ratio returns below ${fmtPct(bench)}%.`;
+        solAr = `خفض الالتزامات أو زيادة الأصول (أرباح محتجزة/رأس مال) بمقدار ${fmtM((actual - bench) * fig.ta)} ريال، وإيقاف أي اقتراض جديد حتى عودة النسبة دون ${_fmtRatioPct(bench)}%.`;
+        solEn = `Reduce liabilities or grow assets (retained earnings/capital) by ${fmtM((actual - bench) * fig.ta)}, and freeze new borrowing until the ratio returns below ${_fmtRatioPct(bench)}%.`;
       }
       break;
 
@@ -444,31 +444,31 @@ function narrativeFor(def, status, actual, prior, bench, fig, figPrev, lang) {
 
     case 'gross_margin':
       if (ok) {
-        solAr = `تثبيت الهامش الحالي (${fmtPct(actual)}%) عبر مراجعة سعرية نصف سنوية وإعادة تفاوض مع أكبر الموردين لكل ${fmtM(fig.cogs)} ريال تكلفة.`;
-        solEn = `Lock in the current margin (${fmtPct(actual)}%) via semi-annual pricing reviews and renegotiation with top suppliers on every ${fmtM(fig.cogs)} of cost.`;
+        solAr = `تثبيت الهامش الحالي (${_fmtRatioPct(actual)}%) عبر مراجعة سعرية نصف سنوية وإعادة تفاوض مع أكبر الموردين لكل ${fmtM(fig.cogs)} ريال تكلفة.`;
+        solEn = `Lock in the current margin (${_fmtRatioPct(actual)}%) via semi-annual pricing reviews and renegotiation with top suppliers on every ${fmtM(fig.cogs)} of cost.`;
       } else {
-        solAr = `مراجعة أسعار البيع وإعادة التفاوض مع الموردين لخفض تكلفة النشاط (${fmtM(fig.cogs)} ريال) — كل ${fmtPct(0.01)} تحسن في الهامش يعادل ${fmtM(0.01 * fig.rev)} ريال.`;
-        solEn = `Review selling prices and renegotiate supplier costs (${fmtM(fig.cogs)}) — every ${fmtPct(0.01)} of margin improvement equals ${fmtM(0.01 * fig.rev)}.`;
+        solAr = `مراجعة أسعار البيع وإعادة التفاوض مع الموردين لخفض تكلفة النشاط (${fmtM(fig.cogs)} ريال) — كل ${_fmtRatioPct(0.01)} تحسن في الهامش يعادل ${fmtM(0.01 * fig.rev)} ريال.`;
+        solEn = `Review selling prices and renegotiate supplier costs (${fmtM(fig.cogs)}) — every ${_fmtRatioPct(0.01)} of margin improvement equals ${fmtM(0.01 * fig.rev)}.`;
       }
       break;
 
     case 'net_margin':
       if (ok) {
-        solAr = `الحفاظ على الهامش الصافي (${fmtPct(actual)}%) عبر ضبط بنود المصروف الكبرى (${fmtM(fig.belowGross)} ريال مصاريف تحت مجمل الربح) عند أي توسع نشاط.`;
-        solEn = `Preserve the net margin (${fmtPct(actual)}%) by controlling the largest expense lines (${fmtM(fig.belowGross)} below gross profit) during any growth.`;
+        solAr = `الحفاظ على الهامش الصافي (${_fmtRatioPct(actual)}%) عبر ضبط بنود المصروف الكبرى (${fmtM(fig.belowGross)} ريال مصاريف تحت مجمل الربح) عند أي توسع نشاط.`;
+        solEn = `Preserve the net margin (${_fmtRatioPct(actual)}%) by controlling the largest expense lines (${fmtM(fig.belowGross)} below gross profit) during any growth.`;
       } else {
-        solAr = `خفض أكبر بنود المصروفات (${fmtM(fig.belowGross)} ريال إدارية وتسويقية وتمويلية) ومراجعة تسعير المشاريع الجديدة — الهدف رفع الهامش ${fmtPct(Math.abs(bench - actual))} أي ${fmtM(Math.abs(bench - actual) * fig.rev)} ريال.`;
-        solEn = `Cut the largest expense lines (${fmtM(fig.belowGross)} admin, marketing, financing) and review new-project pricing — target a ${fmtPct(Math.abs(bench - actual))} margin lift, i.e. ${fmtM(Math.abs(bench - actual) * fig.rev)}.`;
+        solAr = `خفض أكبر بنود المصروفات (${fmtM(fig.belowGross)} ريال إدارية وتسويقية وتمويلية) ومراجعة تسعير المشاريع الجديدة — الهدف رفع الهامش ${_fmtRatioPct(Math.abs(bench - actual))} أي ${fmtM(Math.abs(bench - actual) * fig.rev)} ريال.`;
+        solEn = `Cut the largest expense lines (${fmtM(fig.belowGross)} admin, marketing, financing) and review new-project pricing — target a ${_fmtRatioPct(Math.abs(bench - actual))} margin lift, i.e. ${fmtM(Math.abs(bench - actual) * fig.rev)}.`;
       }
       break;
 
     case 'roe':
       if (ok) {
-        solAr = `تعزيز العائد (${fmtPct(actual)}%) بإعادة تشغيل الأصول غير المنتجة في الأنشطة الأعلى ربحية مع دراسة توزيعات متوازنة.`;
-        solEn = `Reinforce the return (${fmtPct(actual)}%) by redeploying under-productive assets into higher-margin activity with balanced distributions.`;
+        solAr = `تعزيز العائد (${_fmtRatioPct(actual)}%) بإعادة تشغيل الأصول غير المنتجة في الأنشطة الأعلى ربحية مع دراسة توزيعات متوازنة.`;
+        solEn = `Reinforce the return (${_fmtRatioPct(actual)}%) by redeploying under-productive assets into higher-margin activity with balanced distributions.`;
       } else {
-        solAr = `تحسين استغلال الأصول لرفع النتيجة بمقدار ${fmtM((bench - actual) * Math.abs(fig.eq))} ريال، مع دراسة توزيعات أقل مؤقتاً لتعزيز النمو ورفع العائد نحو ${fmtPct(bench)}%.`;
-        solEn = `Improve asset utilization to lift profit by ${fmtM((bench - actual) * Math.abs(fig.eq))}, and consider temporarily lower distributions to fund growth toward ${fmtPct(bench)}%.`;
+        solAr = `تحسين استغلال الأصول لرفع النتيجة بمقدار ${fmtM((bench - actual) * Math.abs(fig.eq))} ريال، مع دراسة توزيعات أقل مؤقتاً لتعزيز النمو ورفع العائد نحو ${_fmtRatioPct(bench)}%.`;
+        solEn = `Improve asset utilization to lift profit by ${fmtM((bench - actual) * Math.abs(fig.eq))}, and consider temporarily lower distributions to fund growth toward ${_fmtRatioPct(bench)}%.`;
       }
       break;
 
