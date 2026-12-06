@@ -18,7 +18,8 @@ const SVG_ICONS = {
   lock: '<svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
   folder: '<svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>',
-  compare: '<svg viewBox="0 0 24 24"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>',
+  compare: '<svg viewBox="0 0 24 24"><rect x="4.5" y="10" width="5.5" height="11" rx="1.5"/><rect x="14" y="4" width="5.5" height="17" rx="1.5"/></svg>',
+  comparePair: '<svg viewBox="0 0 24 24" fill="none"><rect x="3.5" y="12" width="4" height="8" rx="1.2"/><rect x="10" y="7" width="4" height="13" rx="1.2"/><rect x="16.5" y="3.5" width="4" height="16.5" rx="1.2"/></svg>',
   download: '<svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
   alert: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
   chevrons: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="7 15 12 20 17 15"/><polyline points="7 9 12 4 17 9"/></svg>',
@@ -116,23 +117,45 @@ function renderAppView(state, activeTab) {
 
 function renderComparisonSelectorBar(state) {
   const reports = (state.activeWorkspace && state.activeWorkspace.reports) ? state.activeWorkspace.reports : [];
-  const optionsHtml = (selectedId) => reports.map(r => {
-    const lbl = r.period || r.fileName || 'Budget';
-    return `<option value="${escAttr(r.id)}" ${r.id === selectedId ? 'selected' : ''}>${escHtml(lbl)}</option>`;
-  }).join('');
+  const cmpPillDropdown = (id, selectedId, labelHtml) => {
+    const selected = reports.find(r => r.id === selectedId) || reports[0] || null;
+    const selectedLbl = selected ? (selected.period || selected.fileName || 'Budget') : '—';
+    const itemsHtml = reports.map(r => {
+      const lbl = r.period || r.fileName || 'Budget';
+      const isSel = selected && r.id === selected.id;
+      return `
+        <button type="button" class="cmp-dd-item${isSel ? ' selected' : ''}" data-cmp-dd-value="${escAttr(r.id)}" data-cmp-dd-for="${id}">
+          <span>${escHtml(lbl)}</span>
+          ${isSel ? '<span class="cmp-dd-check">✓</span>' : ''}
+        </button>
+      `;
+    }).join('');
+    return `
+      <div class="cmp-pill-dd" id="${id}">
+        <button type="button" class="cmp-pill-trigger" data-cmp-dd-toggle="${id}">
+          <span class="cmp-pill-tag">${labelHtml}</span>
+          <span class="cmp-pill-value">${escHtml(selectedLbl)}</span>
+          <svg class="cmp-pill-caret" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+        </button>
+        <div class="cmp-dd-menu" data-cmp-dd-menu="${id}" hidden>
+          ${itemsHtml}
+        </div>
+      </div>
+    `;
+  };
 
   return `
-    <div class="panel-card" style="background:linear-gradient(135deg, #EFF6FF 0%, #F8FAFC 100%); border:1px solid #BFDBFE; margin-bottom:18px; padding:16px 20px;">
-      <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:14px;">
-        <div style="display:flex; align-items:center; gap:10px;">
-          <span style="display:inline-flex; align-items:center; justify-content:center; width:34px; height:34px; border-radius:10px; background:#1E3A8A; color:#fff;">
+    <div class="panel-card cmp-selector-bar">
+      <div class="cmp-bar-row">
+        <div class="cmp-bar-head">
+          <span class="cmp-bar-icon">
             ${SVG_ICONS.compare}
           </span>
           <div>
-            <div style="font-weight:700; font-size:0.96rem; color:#1E3A8A;">
+            <div class="cmp-bar-title">
               ${lang === 'ar' ? 'لوحة مقارنة الميزانيات الشاملة (v8)' : 'Full Two-Budget Comparison Dashboard (v8)'}
             </div>
-            <div style="font-size:0.78rem; color:#475569;">
+            <div class="cmp-bar-sub">
               ${lang === 'ar'
                 ? 'جميع القوائم المالية والنسب والتدفقات النقدية وملف الإكسيل الـ 12 شيت تعرض المقارنة الكاملة بين الفترتين'
                 : 'All statements, ratios, cash flows & 12-sheet Excel export reflect the full comparison'}
@@ -141,19 +164,9 @@ function renderComparisonSelectorBar(state) {
         </div>
 
         ${reports.length >= 2 ? `
-          <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-            <label style="font-size:0.8rem; font-weight:600; color:#1E293B;">
-              ${lang === 'ar' ? 'الحالية (الأحدث):' : 'Current:'}
-              <select id="cmp-select-cur" style="margin-inline-start:6px; padding:7px 12px; border-radius:9px; border:1px solid #CBD5E1; background:#fff; font-weight:600;">
-                ${optionsHtml(state.compareCurId)}
-              </select>
-            </label>
-            <label style="font-size:0.8rem; font-weight:600; color:#1E293B;">
-              ${lang === 'ar' ? 'السابقة (المقارنة):' : 'Previous:'}
-              <select id="cmp-select-prev" style="margin-inline-start:6px; padding:7px 12px; border-radius:9px; border:1px solid #CBD5E1; background:#fff; font-weight:600;">
-                ${optionsHtml(state.comparePrevId)}
-              </select>
-            </label>
+          <div class="cmp-bar-controls">
+            ${cmpPillDropdown('cmp-select-cur', state.compareCurId, lang === 'ar' ? 'الحالي' : 'Current')}
+            ${cmpPillDropdown('cmp-select-prev', state.comparePrevId, lang === 'ar' ? 'السابق' : 'Previous')}
             <button type="button" class="ctrl-pill dark" id="btn-apply-full-cmp">
               ${lang === 'ar' ? 'تحديث المقارنة' : 'Apply'}
             </button>
@@ -176,7 +189,7 @@ function renderComparisonSelectorBar(state) {
 function renderSidebar(state, activeTab, companyDisplay) {
   const menuTitle = lang === 'ar' ? 'القائمة الرئيسية' : 'MAIN MENU';
   const budgetsTitle = lang === 'ar' ? 'الميزانيات الفردية' : 'SINGLE BUDGETS';
-  const compareTitle = lang === 'ar' ? 'مقارنة الميزانيات' : 'BUDGET COMPARISON';
+  const compareTitle = lang === 'ar' ? 'مقارنة الملفات' : 'FILE COMPARISON';
   const toolsTitle = lang === 'ar' ? 'أدوات النسخ والبوابة' : 'VAULT & BACKUP';
 
   const allWorkspaces = (typeof getWorkspacesList === 'function' ? getWorkspacesList() : []) || [];
@@ -235,6 +248,18 @@ function renderSidebar(state, activeTab, companyDisplay) {
     `;
   }).join('');
 
+  const savedComparisons = (state.activeWorkspace && Array.isArray(state.activeWorkspace.comparisons))
+    ? state.activeWorkspace.comparisons : [];
+  const comparisonItems = savedComparisons.map(cp => {
+    const isAct = state.comparisonMode && cp.curId === state.compareCurId && cp.prevId === state.comparePrevId;
+    return `
+      <button type="button" class="sb-nav-btn sb-comparison-btn${isAct ? ' active' : ''}" data-load-comparison="${escAttr(cp.id)}">
+        ${SVG_ICONS.comparePair}
+        <span>${escHtml(cp.label)}</span>
+      </button>
+    `;
+  }).join('');
+
   const ownerName = lang === 'ar' ? 'المدير المالي' : 'Workspace Owner';
   const ownerSub = lang === 'ar' ? 'IndexedDB محلي' : 'IndexedDB Vault';
   const avatarLetter = (companyDisplay || 'M').trim().charAt(0).toUpperCase();
@@ -274,10 +299,11 @@ function renderSidebar(state, activeTab, companyDisplay) {
 
         <div class="sb-section">
           <div class="sb-section-label">${compareTitle}</div>
-          <button type="button" class="sb-nav-btn${state.comparisonMode ? ' active' : ''}" id="btn-compare" data-testid="btn-compare">
+          <button type="button" class="sb-nav-btn${state.comparisonMode && !state.savedComparison ? ' active' : ''}" id="btn-compare" data-testid="btn-compare">
             ${SVG_ICONS.compare}
-            <span>${lang === 'ar' ? 'داشبورد مقارنة الميزانيات' : 'Full Budget Comparison'}</span>
+            <span>${lang === 'ar' ? 'مقارنة الملفات' : 'Compare Files'}</span>
           </button>
+          ${comparisonItems}
           <input type="file" id="compare-input" accept=".xlsx" hidden>
         </div>
 
@@ -469,9 +495,50 @@ function renderOverviewDashboard(state, companyDisplay, periodDisplay, noticeIte
 
 // ============================================================================
 // UNIFIED STRUCTURE DONUT PANEL (Clean Toggle: Assets | Liabilities & Equity)
+// — interactive slices, dithered silver/charcoal + warm accents
 // ============================================================================
 
-const STRUCT_COLORS = ['#1E3A8A', '#D95D39', '#1E293B', '#0E7490', '#64748B', '#94A3B8'];
+// Slice palette: alternating silver/charcoal gradients with cobalt & terracotta accents.
+const STRUCT_SLICES = [
+  { id: 'charcoal', from: '#1E293B', to: '#475569' },
+  { id: 'cobalt', from: '#1E3A8A', to: '#2B4FA8' },
+  { id: 'silver', from: '#94A3B8', to: '#CBD5E1' },
+  { id: 'terra', from: '#D95D39', to: '#E57A55' },
+  { id: 'slate', from: '#64748B', to: '#8B95A5' },
+  { id: 'silverDeep', from: '#475569', to: '#64748B' },
+];
+
+const DITHER_PATTERN_IDS = ['mizan-stipple-a', 'mizan-stipple-b', 'mizan-stipple-c'];
+
+function chartDefsSvg() {
+  const stipple = (pid, cls) => {
+    const dots = [];
+    for (let y = 0; y < 6; y++) {
+      for (let x = 0; x < 6; x++) {
+        const on = (x + y * 2) % 3 === 0;
+        if (on) dots.push(`<circle cx="${x * 2 + 1}" cy="${y * 2 + 1}" r="0.42"/>`);
+      }
+    }
+    return `<pattern id="${pid}" class="${cls}" width="12" height="12" patternUnits="userSpaceOnUse">${dots.join('')}</pattern>`;
+  };
+  const grad = (gid, from, to) =>
+    `<linearGradient id="${gid}" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${from}"/><stop offset="100%" stop-color="${to}"/></linearGradient>`;
+  const grads = STRUCT_SLICES.map((s, i) => grad('mizan-grad-' + s.id, s.from, s.to)).join('');
+  return `
+    <svg class="mizan-chart-defs" width="0" height="0" aria-hidden="true" focusable="false">
+      <defs>
+        ${stipple('mizan-stipple-a', 'stipple-dark')}
+        ${stipple('mizan-stipple-b', 'stipple-light')}
+        ${stipple('mizan-stipple-c', 'stipple-mid')}
+        ${grads}
+        <linearGradient id="mizan-grad-charcoalbar" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#1E293B"/><stop offset="100%" stop-color="#475569"/></linearGradient>
+        <linearGradient id="mizan-grad-silverbar" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#94A3B8"/><stop offset="100%" stop-color="#CBD5E1"/></linearGradient>
+        <linearGradient id="mizan-grad-cobaltwave" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#1E3A8A"/><stop offset="100%" stop-color="#2B4FA8"/></linearGradient>
+        <linearGradient id="mizan-grad-terrawave" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#D95D39"/><stop offset="100%" stop-color="#E57A55"/></linearGradient>
+      </defs>
+    </svg>
+  `;
+}
 
 function structureDonutData(state, which) {
   const p = state.statements.position;
@@ -509,18 +576,27 @@ function renderUnifiedStructureDonutPanel(state) {
   const segments = positive.map((it, idx) => {
     const frac = it.val / total;
     const dash = frac * CIRC;
-    const seg = `<circle cx="100" cy="100" r="${R}" fill="none" stroke="${STRUCT_COLORS[idx % STRUCT_COLORS.length]}" stroke-width="24"
-      stroke-dasharray="${dash.toFixed(2)} ${(CIRC - dash).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" />`;
+    const slice = STRUCT_SLICES[idx % STRUCT_SLICES.length];
+    const pattern = DITHER_PATTERN_IDS[idx % DITHER_PATTERN_IDS.length];
+    const pct = (frac * 100).toFixed(1);
+    const seg = `<circle class="donut-slice" cx="100" cy="100" r="${R}" fill="none"
+      stroke="url(#mizan-grad-${slice.id})" stroke-width="24"
+      stroke-dasharray="${dash.toFixed(2)} ${(CIRC - dash).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}"
+      data-donut-idx="${idx}" data-donut-name="${escAttr(it.label)}" data-donut-val="${escAttr(fmtAmount(it.val))}" data-donut-pct="${escAttr(pct)}" />`;
+    const grain = `<circle class="donut-slice-grain" cx="100" cy="100" r="${R}" fill="none"
+      stroke="url(#${pattern})" stroke-width="24" stroke-dasharray="${dash.toFixed(2)} ${(CIRC - dash).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}"
+      data-donut-grain-idx="${idx}" pointer-events="none" />`;
     offset += dash;
-    return seg;
+    return seg + grain;
   }).join('');
 
   const legend = positive.map((it, idx) => {
     const pct = ((it.val / total) * 100).toFixed(1) + '%';
+    const slice = STRUCT_SLICES[idx % STRUCT_SLICES.length];
     return `
       <div class="donut-legend-row">
         <div class="donut-legend-left">
-          <span class="donut-swatch" style="background:${STRUCT_COLORS[idx % STRUCT_COLORS.length]};"></span>
+          <span class="donut-swatch" style="background:linear-gradient(135deg, ${slice.from}, ${slice.to});"></span>
           <span class="donut-legend-name">${escHtml(it.label)}</span>
         </div>
         <span class="donut-legend-val">${pct}</span>
@@ -529,6 +605,7 @@ function renderUnifiedStructureDonutPanel(state) {
   }).join('');
 
   return `
+    ${chartDefsSvg()}
     <div class="panel-card">
       <div class="panel-head">
         <span class="panel-title">${escHtml(data.title)}</span>
@@ -542,14 +619,21 @@ function renderUnifiedStructureDonutPanel(state) {
         </div>
       </div>
       <div class="donut-layout">
-        <div class="donut-svg-wrap">
+        <div class="donut-svg-wrap" id="donut-stage">
+          <div class="donut-tooltip" id="donut-tooltip" hidden>
+            <div class="donut-tt-title" id="donut-tt-title"></div>
+            <div class="donut-tt-rows">
+              <span class="donut-tt-amount" id="donut-tt-amount"></span>
+              <span class="donut-tt-pct" id="donut-tt-pct"></span>
+            </div>
+          </div>
           <svg viewBox="0 0 200 200" width="200" height="200" style="transform:rotate(-90deg);">
             <circle cx="100" cy="100" r="${R}" fill="none" stroke="#eff0f4" stroke-width="24" />
             ${segments}
           </svg>
-          <div class="donut-center-label">
-            <span>${escHtml(data.center)}</span>
-            <strong>${formatCompactAxis(data.total)}</strong>
+          <div class="donut-center-label" id="donut-center-label">
+            <span id="donut-center-name">${escHtml(data.center)}</span>
+            <strong id="donut-center-val">${formatCompactAxis(data.total)}</strong>
           </div>
         </div>
         <div class="donut-legend-list">
@@ -693,10 +777,10 @@ function renderPixelMatrixPanel(state) {
     const baseDelay = idx * 0.04;
     return `
       <div class="px-pair" data-px-idx="${idx}" data-px-title="${escAttr(item.fullLabel)}" data-px-act="${escAttr(item.actualFmt)}" data-px-bnc="${escAttr(item.benchFmt)}">
-        <div class="px-col-track" title="${escAttr(data.legendBench + ': ' + item.benchFmt)}">
+        <div class="px-col-track">
           ${buildTrack(benchBlocks, 'bench-on', baseDelay)}
         </div>
-        <div class="px-col-track" title="${escAttr(data.legendActual + ': ' + item.actualFmt)}">
+        <div class="px-col-track">
           ${buildTrack(actualBlocks, 'actual-on', baseDelay + 0.03)}
         </div>
       </div>
@@ -711,6 +795,7 @@ function renderPixelMatrixPanel(state) {
   const mPos = lang === 'ar' ? 'المركز المالي' : 'Position';
 
   return `
+    ${chartDefsSvg()}
     <div class="panel-card">
       <div class="panel-head">
         <span class="panel-title">${escHtml(data.title)}</span>
@@ -792,6 +877,7 @@ function renderBespokeChartsView(state, companyDisplay, periodDisplay) {
     }));
     if (activeMode === 'hbar') {
       mainVisual = `
+        ${chartDefsSvg()}
         <div class="panel-card">
           <div class="panel-head">
             <span class="panel-title">${lang === 'ar' ? 'بنود المركز المالي (أفقي) — الحالي مقابل السابق' : 'POSITION LINES (HORIZONTAL)'}</span>
@@ -807,13 +893,14 @@ function renderBespokeChartsView(state, companyDisplay, periodDisplay) {
                   <span>${escHtml(it.label)}</span>
                   <strong>${fmtAmount(it.cur)} <span style="color:var(--muted); font-weight:400;">/ ${fmtAmount(it.prev)}</span></strong>
                 </div>
-                <div class="hbar-track"><div class="hbar-fill" style="width:${it.curPct}%;"></div></div>
-                <div class="hbar-track" style="height:7px; margin-top:-2px;"><div class="hbar-fill muted" style="width:${it.prevPct}%;"></div></div>
+                <div class="hbar-track"><div class="hbar-fill hbar-grad-charcoal" style="width:${it.curPct}%;"></div></div>
+                <div class="hbar-track" style="height:7px; margin-top:-2px;"><div class="hbar-fill hbar-grad-silver" style="width:${it.prevPct}%;"></div></div>
               </div>`).join('')}
           </div>
         </div>`;
     } else if (activeMode === 'bar') {
       mainVisual = `
+        ${chartDefsSvg()}
         <div class="panel-card">
           <div class="panel-head">
             <span class="panel-title">${lang === 'ar' ? 'بنود المركز المالي — الحالي مقابل السابق' : 'POSITION LINES — CURRENT VS PREVIOUS'}</span>
@@ -822,12 +909,19 @@ function renderBespokeChartsView(state, companyDisplay, periodDisplay) {
               <span class="legend-item"><i class="legend-sq gray"></i>${lang === 'ar' ? 'السابق' : 'PREVIOUS'}</span>
             </div>
           </div>
+          <div class="bar-chart-hover-tip" id="bar-chart-tip" hidden>
+            <div class="bar-tip-title" id="bar-tip-title"></div>
+            <div class="bar-tip-rows">
+              <span class="bar-tip-amount" id="bar-tip-amount"></span>
+              <span class="bar-tip-pct" id="bar-tip-pct"></span>
+            </div>
+          </div>
           <div class="thin-bars-wrap" style="display:grid; grid-template-columns:repeat(5,1fr); gap:18px; align-items:end; height:240px; padding-top:10px;">
             ${items.map(it => `
               <div style="display:flex; flex-direction:column; align-items:center; gap:6px; height:100%; justify-content:flex-end;">
                 <div style="display:flex; gap:6px; align-items:flex-end; height:100%; width:100%; justify-content:center;">
-                  <div style="width:26%; height:${it.prevPct}%; background:#94A3B8; border-radius:6px 6px 0 0;" title="${escAttr(fmtAmount(it.prev))}"></div>
-                  <div style="width:26%; height:${it.curPct}%; background:#1E3A8A; border-radius:6px 6px 0 0;" title="${escAttr(fmtAmount(it.cur))}"></div>
+                  <div class="bar-cell silver" style="width:26%; height:${it.prevPct}%;" data-bar-label="${escAttr(it.label)}" data-bar-val="${escAttr(fmtAmount(it.prev))}" data-bar-pct="${it.prevPct}" data-bar-kind="prev"></div>
+                  <div class="bar-cell cobalt" style="width:26%; height:${it.curPct}%;" data-bar-label="${escAttr(it.label)}" data-bar-val="${escAttr(fmtAmount(it.cur))}" data-bar-pct="${it.curPct}" data-bar-kind="cur"></div>
                 </div>
                 <span style="font-size:0.72rem; color:var(--muted); white-space:nowrap;">${escHtml(it.label.slice(0, 14))}</span>
               </div>`).join('')}
@@ -850,7 +944,8 @@ function renderBespokeChartsView(state, companyDisplay, periodDisplay) {
       const curPath = path(items.map(it => it.cur));
       const prevPath = path(items.map(it => it.prev));
       mainVisual = `
-        <div class="panel-card">
+        ${chartDefsSvg()}
+        <div class="panel-card wave-panel">
           <div class="panel-head">
             <span class="panel-title">${lang === 'ar' ? 'تموج بنود المركز المالي' : 'POSITION AREA-WAVE'}</span>
             <div class="chart-legend">
@@ -858,12 +953,20 @@ function renderBespokeChartsView(state, companyDisplay, periodDisplay) {
               <span class="legend-item"><i class="legend-sq gray"></i>${lang === 'ar' ? 'السابق' : 'PREVIOUS'}</span>
             </div>
           </div>
+          <div class="wave-tooltip" id="wave-tooltip" hidden>
+            <div class="wave-tt-title" id="wave-tt-title"></div>
+            <div class="wave-tt-rows">
+              <span class="wave-tt-amount" id="wave-tt-amount"></span>
+              <span class="wave-tt-pct" id="wave-tt-pct"></span>
+            </div>
+          </div>
           <svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" preserveAspectRatio="none" style="direction:ltr;">
-            <path d="${prevPath}" fill="rgba(217,93,57,0.25)" stroke="#D95D39" stroke-width="2.5" />
-            <path d="${curPath}" fill="rgba(30,58,138,0.28)" stroke="#1E3A8A" stroke-width="2.5" />
+            <path d="${prevPath}" fill="rgba(217,93,57,0.22)" stroke="url(#mizan-grad-terrawave)" stroke-width="2.5" />
+            <path d="${curPath}" fill="rgba(30,58,138,0.24)" stroke="url(#mizan-grad-cobaltwave)" stroke-width="2.5" />
             ${items.map((it, i) => {
               const [x, y] = pt(it.cur, i);
-              return `<circle cx="${x}" cy="${y}" r="4" fill="#1E3A8A"><title>${escAttr(it.label + ': ' + fmtAmount(it.cur))}</title></circle>`;
+              const pctOfMax = Math.round(Math.abs(it.cur) / maxVal * 100);
+              return `<circle class="wave-dot" cx="${x}" cy="${y}" r="4" fill="#1E3A8A" data-wave-label="${escAttr(it.label)}" data-wave-val="${escAttr(fmtAmount(it.cur))}" data-wave-pct="${pctOfMax}"></circle>`;
             }).join('')}
           </svg>
           <div style="display:flex; gap:10px; padding:0 40px;">
@@ -1186,11 +1289,67 @@ function wireDashboardShell(app, state) {
       if (window.__mizanOpenComparisonDashboard) window.__mizanOpenComparisonDashboard();
     });
   }
-  document.getElementById('btn-apply-full-cmp')?.addEventListener('click', () => {
-    const curSel = document.getElementById('cmp-select-cur');
-    const prevSel = document.getElementById('cmp-select-prev');
-    if (curSel && prevSel && window.__mizanRunFullComparison) {
-      window.__mizanRunFullComparison(curSel.value, prevSel.value);
+
+  app.querySelectorAll('[data-load-comparison]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      if (window.__mizanLoadSavedComparison) window.__mizanLoadSavedComparison(btn.dataset.loadComparison);
+    });
+  });
+
+  // Custom pill dropdowns for the comparison selector bar
+  const selectedCmp = { cur: state.compareCurId, prev: state.comparePrevId };
+  const applyCmpBtn = document.getElementById('btn-apply-full-cmp');
+
+  const closeAllCmpMenus = (exceptId) => {
+    app.querySelectorAll('.cmp-dd-menu').forEach(menu => {
+      if (menu.dataset.cmpDdMenu !== exceptId) menu.hidden = true;
+    });
+    app.querySelectorAll('.cmp-pill-trigger').forEach(trig => {
+      if (trig.dataset.cmpDdToggle !== exceptId) trig.setAttribute('aria-expanded', 'false');
+    });
+  };
+
+  app.querySelectorAll('.cmp-pill-trigger').forEach(trig => {
+    trig.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const id = trig.dataset.cmpDdToggle;
+      const menu = app.querySelector(`.cmp-dd-menu[data-cmp-dd-menu="${id}"]`);
+      if (!menu) return;
+      const willOpen = menu.hidden;
+      closeAllCmpMenus(willOpen ? id : null);
+      menu.hidden = !willOpen;
+      trig.setAttribute('aria-expanded', String(willOpen));
+    });
+    trig.setAttribute('aria-expanded', 'false');
+    trig.setAttribute('aria-haspopup', 'listbox');
+  });
+
+  app.querySelectorAll('.cmp-dd-item').forEach(item => {
+    item.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const id = item.dataset.cmpDdFor;
+      const val = item.dataset.cmpDdValue;
+      const which = id === 'cmp-select-cur' ? 'cur' : 'prev';
+      selectedCmp[which] = val;
+      const menu = app.querySelector(`.cmp-dd-menu[data-cmp-dd-menu="${id}"]`);
+      if (menu) menu.hidden = true;
+      const trig = app.querySelector(`.cmp-pill-trigger[data-cmp-dd-toggle="${id}"]`);
+      if (trig) {
+        const valueEl = trig.querySelector('.cmp-pill-value');
+        if (valueEl) valueEl.textContent = item.querySelector('span')?.textContent || '';
+        trig.setAttribute('aria-expanded', 'false');
+      }
+      if (applyCmpBtn && window.__mizanRunFullComparison) {
+        window.__mizanRunFullComparison(selectedCmp.cur, selectedCmp.prev);
+      }
+    });
+  });
+
+  document.addEventListener('click', () => closeAllCmpMenus(null), { once: true });
+
+  applyCmpBtn?.addEventListener('click', () => {
+    if (window.__mizanRunFullComparison && selectedCmp.cur && selectedCmp.prev) {
+      window.__mizanRunFullComparison(selectedCmp.cur, selectedCmp.prev);
     }
   });
   document.getElementById('btn-compare-external')?.addEventListener('click', () => {
@@ -1210,6 +1369,71 @@ function wireDashboardShell(app, state) {
       renderAppView(state, state.activeTab);
     });
   });
+
+  // Interactive Donut: hover highlights & expands the slice, updates the center
+  // readout, and shows a floating glass tooltip card.
+  const donutCenterName = document.getElementById('donut-center-name');
+  const donutCenterVal = document.getElementById('donut-center-val');
+  const donutTooltip = document.getElementById('donut-tooltip');
+  const donutStage = document.getElementById('donut-stage');
+  if (donutStage) {
+    const defaultCenter = donutCenterName ? donutCenterName.textContent : '';
+    const defaultVal = donutCenterVal ? donutCenterVal.textContent : '';
+    app.querySelectorAll('.donut-slice').forEach(slice => {
+      const grainCircle = app.querySelector(`.donut-slice-grain[data-donut-grain-idx="${slice.dataset.donutIdx}"]`);
+      slice.addEventListener('mouseenter', () => {
+        slice.classList.add('hovered');
+        if (grainCircle) grainCircle.classList.add('hovered');
+        if (donutCenterName) donutCenterName.textContent = slice.dataset.donutName || '';
+        if (donutCenterVal) donutCenterVal.textContent = slice.dataset.donutVal || '';
+        if (donutTooltip) {
+          document.getElementById('donut-tt-title').textContent = slice.dataset.donutName || '';
+          document.getElementById('donut-tt-amount').textContent = slice.dataset.donutVal || '';
+          document.getElementById('donut-tt-pct').textContent = (slice.dataset.donutPct || '') + '%';
+          donutTooltip.hidden = false;
+        }
+      });
+      slice.addEventListener('mouseleave', () => {
+        slice.classList.remove('hovered');
+        if (grainCircle) grainCircle.classList.remove('hovered');
+        if (donutCenterName) donutCenterName.textContent = defaultCenter;
+        if (donutCenterVal) donutCenterVal.textContent = defaultVal;
+        if (donutTooltip) donutTooltip.hidden = true;
+      });
+    });
+  }
+
+  // Bar chart: sleek glass tooltip instead of native title popups.
+  const barTip = document.getElementById('bar-chart-tip');
+  if (barTip) {
+    app.querySelectorAll('.bar-cell').forEach(cell => {
+      cell.addEventListener('mouseenter', () => {
+        document.getElementById('bar-tip-title').textContent =
+          (cell.dataset.barLabel || '') + (cell.dataset.barKind === 'cur'
+            ? (lang === 'ar' ? ' — الحالي' : ' — Current')
+            : (lang === 'ar' ? ' — السابق' : ' — Previous'));
+        document.getElementById('bar-tip-amount').textContent = cell.dataset.barVal || '';
+        document.getElementById('bar-tip-pct').textContent = (cell.dataset.barPct || '') + '%';
+        barTip.hidden = false;
+      });
+      cell.addEventListener('mouseleave', () => { barTip.hidden = true; });
+    });
+  }
+
+  // Area-wave chart: same glass tooltip treatment on the data points.
+  const waveTip = document.getElementById('wave-tooltip');
+  if (waveTip) {
+    app.querySelectorAll('.wave-dot').forEach(dot => {
+      dot.addEventListener('mouseenter', () => {
+        document.getElementById('wave-tt-title').textContent = dot.dataset.waveLabel || '';
+        document.getElementById('wave-tt-amount').textContent = dot.dataset.waveVal || '';
+        document.getElementById('wave-tt-pct').textContent = (dot.dataset.wavePct || '') + '%';
+        waveTip.hidden = false;
+        dot.classList.add('hovered');
+      });
+      dot.addEventListener('mouseleave', () => { waveTip.hidden = true; dot.classList.remove('hovered'); });
+    });
+  }
 
   app.querySelectorAll('[data-chart-mode]').forEach(btn => {
     btn.addEventListener('click', () => {

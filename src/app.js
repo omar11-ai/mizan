@@ -211,6 +211,35 @@ async function importVaultBackupFile(file) {
 // 4. TWO-BUDGET MERGER ENGINE (Combines Current TB + Previous TB into Full Model)
 // ============================================================================
 
+// Parses DD-MM-YYYY, D-M-YYYY and YYYY-MM-DD period labels into a timestamp.
+// Returns NaN when the string is not a recognizable date.
+function parsePeriodDate(str) {
+  const s = String(str || '').trim();
+  if (!s) return NaN;
+  let m = s.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+  if (m) {
+    const d = parseInt(m[1], 10), mo = parseInt(m[2], 10), y = parseInt(m[3], 10);
+    const ts = new Date(y, mo - 1, d).getTime();
+    return Number.isFinite(ts) ? ts : NaN;
+  }
+  m = s.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+  if (m) {
+    const y = parseInt(m[1], 10), mo = parseInt(m[2], 10), d = parseInt(m[3], 10);
+    const ts = new Date(y, mo - 1, d).getTime();
+    return Number.isFinite(ts) ? ts : NaN;
+  }
+  return NaN;
+}
+
+// Returns the two reports ordered chronologically: [newer (Current), older (Previous)].
+// When a period label is not a parseable date, the declared order is kept.
+function orderReportsChronologically(repA, repB) {
+  const ta = parsePeriodDate(repA && (repA.period || repA.fileName));
+  const tb = parsePeriodDate(repB && (repB.period || repB.fileName));
+  if (Number.isFinite(ta) && Number.isFinite(tb) && tb > ta) return [repB, repA];
+  return [repA, repB];
+}
+
 function mergeTrialBalancesForComparison(curTb, prevTb) {
   const prevLeafMap = new Map();
   for (const pl of (prevTb.leaves || [])) {
@@ -254,8 +283,10 @@ function mergeTrialBalancesForComparison(curTb, prevTb) {
   };
 }
 
-function activateFullComparison(curRep, prevRep) {
+function activateFullComparison(curRep, prevRep, opts) {
   if (!curRep || !curRep.tb || !prevRep || !prevRep.tb) return;
+  const persistPair = !(opts && opts.noPersist === true);
+  [curRep, prevRep] = orderReportsChronologically(curRep, prevRep);
   state.comparisonMode = true;
   state.compareCurId = curRep.id;
   state.comparePrevId = prevRep.id;
@@ -266,9 +297,49 @@ function activateFullComparison(curRep, prevRep) {
   state.period = `${curLabel}  ⇄  ${prevLabel}`;
   state.fileName = `${curLabel} vs ${prevLabel}`;
 
+  if (persistPair) persistComparisonPairToWorkspace(curRep, prevRep, curLabel, prevLabel);
+
   const mergedTb = mergeTrialBalancesForComparison(curRep.tb, prevRep.tb);
   hydrateReportIntoState(mergedTb, state.fileName, false, true);
 }
+
+// Persists an executed comparison pair into the active workspace (IndexedDB)
+// so it can be re-opened from the sidebar history list.
+function persistComparisonPairToWorkspace(curRep, prevRep, curLabel, prevLabel) {
+  const vault = loadVault();
+  const ws = vault.workspaces.find(w => w.id === state.activeWorkspaceId);
+  if (!ws) return;
+  ws.comparisons = Array.isArray(ws.comparisons) ? ws.comparisons : [];
+  const pairKey = `${curRep.id}|${prevRep.id}`;
+  const existing = ws.comparisons.find(cp => `${cp.curId}|${cp.prevId}` === pairKey);
+  if (existing) {
+    existing.label = `${curLabel} ← ${prevLabel}`;
+    existing.usedAt = Date.now();
+  } else {
+    ws.comparisons.unshift({
+      id: 'cmp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      curId: curRep.id,
+      prevId: prevRep.id,
+      label: `${curLabel} ← ${prevLabel}`,
+      usedAt: Date.now(),
+    });
+  }
+  ws.comparisons.sort((a, b) => (b.usedAt || 0) - (a.usedAt || 0));
+  saveVault(vault);
+}
+
+window.__mizanLoadSavedComparison = (cmpId) => {
+  const ws = state.activeWorkspace;
+  if (!ws || !Array.isArray(ws.comparisons)) return;
+  const cp = ws.comparisons.find(c => c.id === cmpId);
+  if (!cp) return;
+  const reports = ws.reports || [];
+  const curRep = reports.find(r => r.id === cp.curId);
+  const prevRep = reports.find(r => r.id === cp.prevId);
+  if (curRep && prevRep && window.__mizanRunFullComparison) {
+    window.__mizanRunFullComparison(cp.curId, cp.prevId);
+  }
+};
 
 // ============================================================================
 // 5. WORKSPACE SESSION & REPORT PERSISTENCE
@@ -352,8 +423,10 @@ window.__mizanOpenComparisonDashboard = () => {
   const reports = (state.activeWorkspace && state.activeWorkspace.reports) ? state.activeWorkspace.reports : [];
   state.comparisonMode = true;
   if (reports.length >= 2) {
-    const curRep = reports.find(r => r.id === state.activeReportId) || reports[0];
-    const prevRep = reports.find(r => r.id !== curRep.id) || reports[1];
+    const activeRep = reports.find(r => r.id === state.activeReportId) || reports[0];
+    const otherRep = reports.find(r => r.id !== activeRep.id) || reports[1];
+    // The chronologically newer report becomes Current, the older becomes Previous.
+    const [curRep, prevRep] = orderReportsChronologically(activeRep, otherRep);
     activateFullComparison(curRep, prevRep);
   } else {
     renderCurrentView();
@@ -376,7 +449,8 @@ window.__mizanCompareFile = async (file) => {
     if (!curTb) return;
     const fakeCurRep = { id: state.activeReportId || 'cur', period: state.period || state.fileName, fileName: state.fileName, tb: curTb };
     const fakePrevRep = { id: 'ext_' + Date.now(), period: extractPeriodFromFilename(file.name) || file.name, fileName: file.name, tb: prevTb };
-    activateFullComparison(fakeCurRep, fakePrevRep);
+    // External files are not persisted into the comparison history.
+    activateFullComparison(fakeCurRep, fakePrevRep, { noPersist: true });
   } catch (err) {
     console.error('compare failed', err);
   }

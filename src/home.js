@@ -17,6 +17,9 @@ function renderHome(state, handlers) {
   const subText = lang === 'ar'
     ? 'أنشئ مساحة عمل مستقلة لكل شركة، احفظ ميزانياتك على جهازك بأمان، وقارن الفترات المالية والقوائم المعتمدة في أي وقت.'
     : 'Create dedicated local workspaces for each company, keep your financial statements saved privately on your device, and compare periods anytime.';
+  const heroSubMeta = lang === 'ar'
+    ? 'قوائم مالية مدققة آلياً — دقة عشرية كاملة، وخصوصية تامة على جهازك.'
+    : 'Auto-audited financial statements — decimal-precise, fully private on your device.';
   const enterLabel = lang === 'ar' ? 'دخول مساحة العمل' : 'Enter Workspace';
   const quickUploadLabel = lang === 'ar' ? 'رفع سريع بدون حفظ' : 'Quick upload';
 
@@ -62,6 +65,7 @@ function renderHome(state, handlers) {
       </h1>
 
       <p class="hero-sub">${subText}</p>
+      <p class="hero-sub-meta">${heroSubMeta}</p>
 
       <div class="hero-actions">
         <button type="button" class="pill-btn primary" id="btn-enter-vault">
