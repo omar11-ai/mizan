@@ -852,7 +852,7 @@ function buildWorkbook(state, ExcelJS) {
       : [null, 'Line Item', colCur, colPrev, 'Variance', '%', 'Variance Analysis'];
     styleTableHeader(wsPC, 4, 2, 7);
     wsPC.getColumn(2).width = 28; wsPC.getColumn(3).width = 22; wsPC.getColumn(4).width = 22;
-    wsPC.getColumn(5).width = 22; wsPC.getColumn(6).width = 15; wsPC.getColumn(7).width = 52;
+    wsPC.getColumn(5).width = 22; wsPC.getColumn(6).width = 15; wsPC.getColumn(7).width = 64;
     const BSNAME = `'${N.bs}'`;
     // Data-driven variance commentary: exact amounts, % change and specific
     // balance-sheet drivers per line key (deterministic, no external AI).
@@ -920,7 +920,8 @@ function buildWorkbook(state, ExcelJS) {
       wsPC.getCell(pcr, 6).value = withResult({ formula: pctFormula(`C${pcr}`, `D${pcr}`) }, pctVal(line.cur, line.prev));
       wsPC.getCell(pcr, 7).value = comment;
 
-      styleDataRow(wsPC, pcr, 2, 7, (pcr - 5) % 2 === 1, 26);
+      const dynH = Math.max(36, Math.ceil(comment.length / 44) * 19);
+      styleDataRow(wsPC, pcr, 2, 7, (pcr - 5) % 2 === 1, dynH);
       wsPC.getCell(pcr, 2).font = { name: 'Calibri', bold: true, size: 11, color: { argb: C_DARK_TEXT } };
       wsPC.getCell(pcr, 2).alignment = alignRight();
       for (let c = 3; c <= 5; c++) { wsPC.getCell(pcr, c).numFmt = moneyFmt; wsPC.getCell(pcr, c).alignment = alignNum(); }
@@ -942,7 +943,7 @@ function buildWorkbook(state, ExcelJS) {
       : [null, 'Line Item', colCur, colPrev, 'Variance', '%', 'Variance Analysis'];
     styleTableHeader(wsIC, 4, 2, 7);
     wsIC.getColumn(2).width = 32; wsIC.getColumn(3).width = 22; wsIC.getColumn(4).width = 22;
-    wsIC.getColumn(5).width = 22; wsIC.getColumn(6).width = 15; wsIC.getColumn(7).width = 52;
+    wsIC.getColumn(5).width = 22; wsIC.getColumn(6).width = 15; wsIC.getColumn(7).width = 64;
     const ISNAME = `'${N.is}'`;
     // Data-driven revenue/expense variance commentary with exact amounts,
     // % changes and specific drivers (deterministic).
@@ -991,8 +992,10 @@ function buildWorkbook(state, ExcelJS) {
       wsIC.getCell(icr, 6).value = withResult({ formula: pctFormula(`C${icr}`, `D${icr}`) }, pctVal(curV, prevV));
       wsIC.getCell(icr, 7).value = comment;
 
+      const dynH = Math.max(36, Math.ceil(comment.length / 44) * 19);
       if (isBold) styleSubtotalRow(wsIC, icr, 2, 7, false);
-      else styleDataRow(wsIC, icr, 2, 7, (icr - 5) % 2 === 1, 26);
+      else styleDataRow(wsIC, icr, 2, 7, (icr - 5) % 2 === 1, dynH);
+      if (isBold) wsIC.getRow(icr).height = dynH;
 
       wsIC.getCell(icr, 2).font = { name: 'Calibri', bold: true, size: 11, color: { argb: C_DARK_TEXT } };
       wsIC.getCell(icr, 2).alignment = alignRight();
@@ -1399,6 +1402,10 @@ function buildSeriesChartXml(chartMode, title, catRange, seriesList, forceDir = 
     ? `<c:areaChart><c:grouping val="standard"/>${serXml}<c:axId val="10"/><c:axId val="100"/></c:areaChart>`
     : `<c:barChart><c:barDir val="${dir}"/><c:grouping val="clustered"/>${serXml}<c:gapWidth val="140"/><c:axId val="10"/><c:axId val="100"/></c:barChart>`;
 
+  // Horizontal bars put categories on the vertical axis and values on the bottom axis.
+  const catAxPos = dir === 'bar' ? 'l' : 'b';
+  const valAxPos = dir === 'bar' ? 'b' : 'l';
+
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <c:style val="10"/>
@@ -1408,10 +1415,10 @@ function buildSeriesChartXml(chartMode, title, catRange, seriesList, forceDir = 
     <c:plotArea>
       <c:layout/>
       ${plotTag}
-      <c:catAx><c:axId val="10"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="b"/><c:tickLblPos val="nextTo"/><c:crossAx val="100"/><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="900"><a:solidFill><a:srgbClr val="1E293B"/></a:solidFill></a:defRPr></a:pPr><a:endParaRPr/></a:p></c:txPr></c:catAx>
-      <c:valAx><c:axId val="100"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="l"/><c:majorGridlines/><c:crossAx val="10"/></c:valAx>
+      <c:catAx><c:axId val="10"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="${catAxPos}"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:lblOffset val="100"/><c:crossAx val="100"/><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="900"><a:solidFill><a:srgbClr val="1E293B"/></a:solidFill></a:defRPr></a:pPr></a:p></c:txPr></c:catAx>
+      <c:valAx><c:axId val="100"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="${valAxPos}"/><c:majorGridlines/><c:crossAx val="10"/></c:valAx>
     </c:plotArea>
-    <c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>
+    <c:legend><c:legendPos val="r"/><c:overlay val="0"/></c:legend>
     <c:plotVisOnly val="1"/>
   </c:chart>
 </c:chartSpace>`;
@@ -1524,8 +1531,8 @@ async function injectChartsIntoBuffer(rawBuffer, wb, meta) {
   ], [5]);
 
   await attachDrawingToSheet(icSheetIndex, 3, [
-    { col: 1, row: icEndRow + 2, cx: 5400000, cy: 3000000 },
-    { col: 4, row: icEndRow + 2, cx: 5600000, cy: 3000000 },
+    { col: 1, colOff: 0, row: icEndRow + 2, cx: 5200000, cy: 3000000 },
+    { col: 5, colOff: 0, row: icEndRow + 2, cx: 5800000, cy: 3000000 },
   ], [6, 7]);
 
   const ctFile = zip.file('[Content_Types].xml');
