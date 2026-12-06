@@ -473,17 +473,24 @@ window.__mizanLoadSavedComparison = (cmpId) => {
 // 5. WORKSPACE SESSION & REPORT PERSISTENCE
 // ============================================================================
 
-function persistCurrentReportToWorkspace() {
+function persistCurrentReportToWorkspace(forceNewReport = false) {
   if (!state.activeWorkspaceId || !state.rawCurrentTb || state.comparisonMode) return;
   const vault = loadVault();
   const ws = vault.workspaces.find(w => w.id === state.activeWorkspaceId);
   if (!ws) return;
   ws.reports = ws.reports || [];
-  const reportId = state.activeReportId || ('rep_' + Date.now());
+
+  const computedPeriod = state.period || extractPeriodFromFilename(state.fileName) || new Date().toLocaleDateString('en-GB');
+  const existingByPeriod = ws.reports.find(r => r.period === computedPeriod || r.fileName === state.fileName);
+
+  const reportId = forceNewReport
+    ? ('rep_' + Date.now() + '_' + Math.random().toString(36).slice(2, 5))
+    : (existingByPeriod ? existingByPeriod.id : (state.activeReportId || ('rep_' + Date.now())));
+
   const snapshot = {
     id: reportId,
     fileName: state.fileName,
-    period: state.period || extractPeriodFromFilename(state.fileName) || new Date().toLocaleDateString('en-GB'),
+    period: computedPeriod,
     updatedAt: Date.now(),
     tb: state.rawCurrentTb,
     benchmarks: (state.settings && state.settings.benchmarks) ? { ...state.settings.benchmarks } : null,
@@ -493,6 +500,12 @@ function persistCurrentReportToWorkspace() {
   const idx = ws.reports.findIndex(r => r.id === reportId);
   if (idx >= 0) ws.reports[idx] = snapshot;
   else ws.reports.unshift(snapshot);
+
+  ws.reports.sort((a, b) => {
+    const ta = parsePeriodDate(a.period || a.fileName);
+    const tb = parsePeriodDate(b.period || b.fileName);
+    return (Number.isFinite(ta) ? ta : -Infinity) - (Number.isFinite(tb) ? tb : -Infinity);
+  });
 
   state.activeReportId = reportId;
   state.activeWorkspace = ws;
@@ -784,38 +797,64 @@ window.__mizanLoadSampleIntoWs = async () => {
 
 window.__mizanNormalizeZohoFile = (file) => {
   if (!file) return;
+  const slot = document.getElementById('zoho-status-slot');
+  if (slot) {
+    slot.innerHTML = `<div class="reading-note">${escHtml(lang === 'ar'
+      ? `جاري قراءة وتجميع الملف: ${file.name}...`
+      : `Reading and grouping file: ${file.name}...`)}</div>`;
+  }
   readTrialBalanceFile(
     file,
     (tb, fileName) => {
+      state.comparisonMode = false;
+      state.prevTB = null;
+      state.savedComparison = null;
+      state.activeReportId = null;
+      state.period = (tb && tb.zohoNormalized && tb.zohoNormalized.period) || extractPeriodFromFilename(fileName) || '';
+      if (!state.company && tb && tb.zohoNormalized && tb.zohoNormalized.companyName) {
+        state.company = tb.zohoNormalized.companyName;
+      }
+
       if (tb && tb.zohoNormalized) {
         state.zohoNormalized = tb.zohoNormalized;
         state.zohoPendingTb = tb;
         state.zohoPendingFile = fileName;
+        // Persist into workspace right away so it also appears under الميزانيات الفردية
+        hydrateReportIntoState(tb, fileName, true, false, null);
         state.activeTab = 'zoho_clean';
         renderCurrentView();
+        const afterSlot = document.getElementById('zoho-status-slot');
+        if (afterSlot) {
+          afterSlot.innerHTML = `<div class="reading-note" style="margin-bottom:14px;">${escHtml(lang === 'ar'
+            ? `تمت قراءة وتجميع الملف "${fileName}" بنجاح (${tb.zohoNormalized.totals.accountCount} حساب في 22 بنداً) — يمكنك استعراض التجميعة أو الضغط على "اعتماد وتشغيل الميزانية في MIZAN".`
+            : `Loaded & grouped "${fileName}" (${tb.zohoNormalized.totals.accountCount} accounts in 22 groups).`)}</div>`;
+        }
       } else {
+        state.activeTab = 'overview';
         onParsed(tb, fileName, null);
       }
     },
     err => {
-      const slot = document.getElementById('zoho-status-slot');
-      if (slot) slot.innerHTML = `<div class="error-box">${escHtml(lang === 'ar' ? err.msgAr : err.msgEn)}</div>`;
+      const errSlot = document.getElementById('zoho-status-slot');
+      if (errSlot) errSlot.innerHTML = `<div class="error-box">${escHtml(lang === 'ar' ? err.msgAr : err.msgEn)}</div>`;
     }
   );
 };
 
 window.__mizanApplyNormalizedZoho = () => {
   const tb = state.zohoPendingTb || (state.zohoNormalized && typeof buildMizanTbFromZoho === 'function' ? buildMizanTbFromZoho(state.zohoNormalized) : null);
-  const fileName = state.zohoPendingFile || (state.zohoNormalized && state.zohoNormalized.fileName) || 'Zoho_Cleaned.xlsx';
+  const fileName = state.zohoPendingFile || (state.zohoNormalized && state.zohoNormalized.fileName) || state.fileName || 'Zoho_Cleaned.xlsx';
   if (!tb) return;
   if (!state.company && state.zohoNormalized && state.zohoNormalized.companyName) {
     state.company = state.zohoNormalized.companyName;
   }
-  if (!state.period && state.zohoNormalized && state.zohoNormalized.period) {
+  if (state.zohoNormalized && state.zohoNormalized.period) {
     state.period = state.zohoNormalized.period;
   }
+  state.comparisonMode = false;
+  state.prevTB = null;
   state.activeTab = 'overview';
-  onParsed(tb, fileName, null);
+  hydrateReportIntoState(tb, fileName, true, false, null);
 };
 
 window.__mizanDownloadCleanedZoho = async () => {
@@ -1030,8 +1069,10 @@ function hydrateReportIntoState(tb, fileName, shouldPersist, isMergedComparison 
   window.__mizanNotes = state.notes;
   state.substmt = 'position';
   state.fileName = fileName;
-  if (!state.period) {
-    state.period = (tb && tb.zohoNormalized && tb.zohoNormalized.period) || extractPeriodFromFilename(fileName);
+  if (tb && tb.zohoNormalized && tb.zohoNormalized.period) {
+    state.period = tb.zohoNormalized.period;
+  } else if (!state.period) {
+    state.period = extractPeriodFromFilename(fileName);
   }
 
   if (shouldPersist) {
