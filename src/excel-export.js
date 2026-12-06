@@ -270,7 +270,7 @@ function buildWorkbook(state, ExcelJS) {
     wsTB.getCell(r, 4).value = row.prev;
     wsTB.getCell(r, 5).value = row.debit;
     wsTB.getCell(r, 6).value = row.credit;
-    wsTB.getCell(r, 7).value = { formula: `D${r}+E${r}-F${r}`, result: row.balance };
+    wsTB.getCell(r, 7).value = row.balance;
     for (let c = 4; c <= 7; c++) wsTB.getCell(r, c).numFmt = moneyFmt;
     wsTB.getCell(r, 2).alignment = alignCenter();
     wsTB.getCell(r, 3).alignment = alignRight();
@@ -305,7 +305,7 @@ function buildWorkbook(state, ExcelJS) {
       wsPB.getCell(pr, 4).value = row.prev;
       wsPB.getCell(pr, 5).value = row.debit;
       wsPB.getCell(pr, 6).value = row.credit;
-      wsPB.getCell(pr, 7).value = { formula: `D${pr}+E${pr}-F${pr}`, result: row.balance };
+      wsPB.getCell(pr, 7).value = row.balance;
       for (let c = 4; c <= 7; c++) wsPB.getCell(pr, c).numFmt = moneyFmt;
       wsPB.getCell(pr, 2).alignment = alignCenter();
       wsPB.getCell(pr, 3).alignment = alignRight();
@@ -828,6 +828,17 @@ function buildWorkbook(state, ExcelJS) {
       }
       rr++;
     }
+
+    // Dynamic conditional formatting keeps fill/font in lockstep with the
+    // status text Excel evaluates, so the two can never disagree.
+    wsR.addConditionalFormatting({
+      ref: `G5:G${rr - 1}`,
+      rules: [
+        { type: 'cellIs', operator: 'equal', formulae: ['"سليم"'], style: { fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: 'FFDCFCE7' } }, font: { bold: true, color: { argb: 'FF166534' } } } },
+        { type: 'cellIs', operator: 'equal', formulae: ['"متابعة"'], style: { fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: 'FFFEF3C7' } }, font: { bold: true, color: { argb: 'FF92400E' } } } },
+        { type: 'cellIs', operator: 'equal', formulae: ['"مشكلة"'], style: { fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: 'FFFEE2E2' } }, font: { bold: true, color: { argb: 'FF991B1B' } } } },
+      ],
+    });
   }
 
   // ================= SHEET 7: مقارنة المركز المالي (Cols B..G + Chart 5 Below) =================
@@ -1397,7 +1408,7 @@ function buildSeriesChartXml(chartMode, title, catRange, seriesList, forceDir = 
     <c:plotArea>
       <c:layout/>
       ${plotTag}
-      <c:catAx><c:axId val="10"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="b"/><c:crossAx val="100"/></c:catAx>
+      <c:catAx><c:axId val="10"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="b"/><c:tickLblPos val="nextTo"/><c:crossAx val="100"/><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="900"><a:solidFill><a:srgbClr val="1E293B"/></a:solidFill></a:defRPr></a:pPr><a:endParaRPr/></a:p></c:txPr></c:catAx>
       <c:valAx><c:axId val="100"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:axPos val="l"/><c:majorGridlines/><c:crossAx val="10"/></c:valAx>
     </c:plotArea>
     <c:legend><c:legendPos val="b"/><c:overlay val="0"/></c:legend>
@@ -1502,10 +1513,10 @@ async function injectChartsIntoBuffer(rawBuffer, wb, meta) {
   };
 
   await attachDrawingToSheet(execSheetIndex, 1, [
-    { col: 1, colOff: 0, row: 17, cx: 7450000, cy: 2400000 },
-    { col: 7, colOff: 150000, row: 17, cx: 7450000, cy: 2400000 },
-    { col: 1, colOff: 0, row: 32, cx: 7450000, cy: 2500000 },
-    { col: 7, colOff: 150000, row: 32, cx: 7450000, cy: 2500000 },
+    { col: 1, colOff: 0, row: 17, cx: 6650000, cy: 2300000 },
+    { col: 7, colOff: 0, row: 17, cx: 6650000, cy: 2300000 },
+    { col: 1, colOff: 0, row: 32, cx: 6650000, cy: 2400000 },
+    { col: 7, colOff: 0, row: 32, cx: 6650000, cy: 2400000 },
   ], [1, 2, 3, 4]);
 
   await attachDrawingToSheet(pcSheetIndex, 2, [
