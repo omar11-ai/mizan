@@ -53,13 +53,13 @@ function renderAppView(state, activeTab) {
             <div class="empty-ws-card" id="ws-empty-drop">
               <h3>${lang === 'ar' ? `مساحة عمل: ${escHtml(companyDisplay)}` : `Workspace: ${escHtml(companyDisplay)}`}</h3>
               <p>${lang === 'ar'
-                ? 'ارفع أول ملف ميزان مراجعة (.xlsx) لهذه الشركة — سيتم حفظه تلقائياً في IndexedDB على جهازك.'
-                : 'Upload the first Trial Balance (.xlsx) for this company — automatically persisted in IndexedDB.'}</p>
+                ? 'ارفع ميزانية أو أكثر (.xlsx) لهذه الشركة — سيتم حفظ كل ملف كتقرير مستقل في IndexedDB على جهازك.'
+                : 'Upload 1 or more Trial Balances (.xlsx) for this company — each file is saved as an independent report in IndexedDB.'}</p>
               <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap;">
-                <button type="button" class="ctrl-pill dark" id="btn-ws-upload">${lang === 'ar' ? 'رفع ملف ميزان المراجعة (.xlsx)' : 'Upload Trial Balance (.xlsx)'}</button>
+                <button type="button" class="ctrl-pill dark" id="btn-ws-upload">${lang === 'ar' ? 'رفع ميزانية أو أكثر (.xlsx)' : 'Upload 1 or more Trial Balances (.xlsx)'}</button>
                 <button type="button" class="ctrl-pill" id="btn-ws-sample">${t('home.sample')}</button>
               </div>
-              <input type="file" id="ws-file-input" accept=".xlsx" hidden>
+              <input type="file" id="ws-file-input" accept=".xlsx" multiple hidden>
               <div id="ws-status-slot"></div>
             </div>
           </div>
@@ -298,7 +298,7 @@ function renderSidebar(state, activeTab, companyDisplay) {
             ${SVG_ICONS.plus}
             <span>${lang === 'ar' ? 'إضافة ميزانية جديدة' : 'Add New Budget'}</span>
           </button>
-          <input type="file" id="sb-period-input" accept=".xlsx" hidden>
+          <input type="file" id="sb-period-input" accept=".xlsx" multiple hidden>
         </div>
 
         <div class="sb-short-divider"></div>
@@ -1778,8 +1778,9 @@ function wireDashboardShell(app, state) {
   document.getElementById('main-add-period')?.addEventListener('click', triggerAddPeriod);
   const sbInp = document.getElementById('sb-period-input');
   if (sbInp) sbInp.addEventListener('change', () => {
-    const f = sbInp.files && sbInp.files[0];
-    if (f && window.__mizanLoadFileIntoWs) window.__mizanLoadFileIntoWs(f);
+    if (window.__mizanLoadFilesIntoWs && sbInp.files && sbInp.files.length) {
+      window.__mizanLoadFilesIntoWs(sbInp.files);
+    }
     sbInp.value = '';
   });
 
@@ -2034,12 +2035,14 @@ function wireDashboardShell(app, state) {
     emptyDrop.addEventListener('drop', e => {
       e.preventDefault();
       emptyDrop.classList.remove('drag');
-      const f = e.dataTransfer.files && e.dataTransfer.files[0];
-      if (f && window.__mizanLoadFileIntoWs) window.__mizanLoadFileIntoWs(f);
+      if (window.__mizanLoadFilesIntoWs && e.dataTransfer.files && e.dataTransfer.files.length) {
+        window.__mizanLoadFilesIntoWs(e.dataTransfer.files);
+      }
     });
     wsInp?.addEventListener('change', () => {
-      const f = wsInp.files && wsInp.files[0];
-      if (f && window.__mizanLoadFileIntoWs) window.__mizanLoadFileIntoWs(f);
+      if (window.__mizanLoadFilesIntoWs && wsInp.files && wsInp.files.length) {
+        window.__mizanLoadFilesIntoWs(wsInp.files);
+      }
       wsInp.value = '';
     });
   }

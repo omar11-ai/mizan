@@ -510,6 +510,103 @@ window.__mizanLoadFileIntoWs = (file) => {
   );
 };
 
+// Multi-file upload: accepts a FileList or an array of .xlsx files, saves each
+// file as its own independent report inside the active workspace (deduplicated
+// by period/filename), then sorts the workspace chronologically and activates
+// the newest report as the current view.
+window.__mizanLoadFilesIntoWs = async (files) => {
+  if (!state.activeWorkspaceId) return;
+  const list = Array.from(files || []).filter(f => f && /\.xlsx$/i.test(f.name));
+  if (!list.length) return;
+
+  const vault = loadVault();
+  const ws = vault.workspaces.find(w => w.id === state.activeWorkspaceId);
+  if (!ws) return;
+  ws.reports = ws.reports || [];
+
+  const slot = document.getElementById('ws-status-slot');
+  const showErr = (msg) => {
+    if (slot) slot.innerHTML = `<div class="error-box">${escHtml(msg)}</div>`;
+  };
+  const parseOne = (file) => new Promise((resolve) => {
+    readTrialBalanceFile(
+      file,
+      (tb, fileName) => resolve({ ok: true, tb, fileName, file }),
+      err => resolve({ ok: false, file, msgAr: err.msgAr, msgEn: err.msgEn })
+    );
+  });
+
+  const existingKeys = new Set();
+  for (const r of ws.reports) {
+    if (r.period) existingKeys.add(r.period);
+    if (r.fileName) existingKeys.add(r.fileName);
+  }
+  let saved = 0;
+  let failed = 0;
+
+  for (const file of list) {
+    const res = await parseOne(file);
+    if (!res.ok) {
+      failed++;
+      showErr(lang === 'ar' ? res.msgAr : res.msgEn);
+      continue;
+    }
+    const periodFromFile = extractPeriodFromFilename(res.fileName);
+    const dedupeKey = periodFromFile || res.fileName;
+    if (existingKeys.has(dedupeKey)) {
+      // Same period/filename already saved — treat as a re-upload, not a new report.
+      continue;
+    }
+    existingKeys.add(dedupeKey);
+    ws.reports.unshift({
+      id: 'rep_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+      fileName: res.fileName,
+      period: periodFromFile || new Date().toLocaleDateString('en-GB'),
+      updatedAt: Date.now(),
+      tb: res.tb,
+      benchmarks: null,
+    });
+    saved++;
+  }
+
+  if (saved > 0) {
+    // Chronological order (oldest → newest); unparseable periods count as oldest.
+    ws.reports.sort((a, b) => {
+      const ta = parsePeriodDate(a.period || a.fileName);
+      const tb = parsePeriodDate(b.period || b.fileName);
+      const va = Number.isFinite(ta) ? ta : -Infinity;
+      const vb = Number.isFinite(tb) ? tb : -Infinity;
+      return va - vb;
+    });
+
+    // Only a full parse of the workspace rewrites the active report id; the
+    // newest report (last chronologically) becomes the current view.
+    const newest = ws.reports[ws.reports.length - 1];
+    vault.activeWorkspaceId = ws.id;
+    vault.activeReportId = newest.id;
+    saveVault(vault);
+
+    state.comparisonMode = false;
+    state.prevTB = null;
+    state.savedComparison = null;
+    state.activeWorkspace = ws;
+    state.activeReportId = newest.id;
+    state.period = newest.period || '';
+    state.settings = defaultSettings();
+    if (newest.benchmarks) {
+      state.settings.benchmarks = { ...state.settings.benchmarks, ...newest.benchmarks };
+    }
+
+    if (slot) slot.innerHTML = '';
+    hydrateReportIntoState(newest.tb, newest.fileName, false, false);
+  } else if (failed === 0 && slot) {
+    // All files were duplicates of already-saved periods.
+    slot.innerHTML = `<div class="reading-note">${escHtml(lang === 'ar'
+      ? 'جميع الملفات المختارة محفوظة مسبقاً بنفس الفترة.'
+      : 'All selected files are already saved with the same period.')}</div>`;
+  }
+};
+
 window.__mizanLoadSampleIntoWs = async () => {
   state.comparisonMode = false;
   state.prevTB = null;
@@ -655,6 +752,25 @@ function homeHandlers() {
           renderHomeStatus('error', err.msgAr, err.msgEn);
         }
       );
+    },
+    onFiles: files => {
+      renderHomeStatus('reading');
+      let done = 0;
+      let lastErr = null;
+      const list = Array.from(files || []);
+      const next = () => {
+        if (done >= list.length) {
+          if (lastErr) renderHomeStatus('error', lastErr.msgAr, lastErr.msgEn);
+          return;
+        }
+        const file = list[done++];
+        readTrialBalanceFile(
+          file,
+          (tb, fileName) => { onParsed(tb, fileName); next(); },
+          err => { lastErr = err; next(); }
+        );
+      };
+      next();
     },
     onCompany: v => { state.company = v; },
     onPeriod: v => { state.period = v; },

@@ -206,7 +206,7 @@ function renderHome(state, handlers) {
 
       <div class="landing-body">
         ${mainContent}
-        <input type="file" id="file-input" accept=".xlsx" hidden>
+        <input type="file" id="file-input" accept=".xlsx" multiple hidden>
         <div id="status-slot"></div>
       </div>
     </section>
@@ -229,13 +229,15 @@ function renderHome(state, handlers) {
   dz.addEventListener('drop', e => {
     e.preventDefault();
     dz.classList.remove('drag');
-    const f = e.dataTransfer.files && e.dataTransfer.files[0];
-    if (f) handlers.onFile(f);
+    const xlsxFiles = Array.from(e.dataTransfer.files || []).filter(f => /\.xlsx$/i.test(f.name));
+    if (xlsxFiles.length) handlers.onFiles(xlsxFiles);
+    else if (e.dataTransfer.files && e.dataTransfer.files[0]) handlers.onFile(e.dataTransfer.files[0]);
   });
 
   input.addEventListener('change', () => {
-    const f = input.files && input.files[0];
-    if (f) handlers.onFile(f);
+    const xlsxFiles = Array.from(input.files || []).filter(f => /\.xlsx$/i.test(f.name));
+    if (xlsxFiles.length) handlers.onFiles(xlsxFiles);
+    else if (input.files && input.files[0]) handlers.onFile(input.files[0]);
     input.value = '';
   });
 
