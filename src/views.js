@@ -1,4 +1,4 @@
-// Post-upload Calm Luxury Dashboard with Full Two-Budget Comparison & Interactive Visualizations.
+// Post-upload Calm Luxury Dashboard with Full Two-Budget Comparison, Zoho Normalizer & Interactive Visualizations.
 
 let __pixelChartMode = 'ratios';
 let __donutSideMode = 'assets';
@@ -20,6 +20,7 @@ const SVG_ICONS = {
   ratios: '<svg viewBox="0 0 24 24"><line x1="19" y1="5" x2="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg>',
   charts: '<svg viewBox="0 0 24 24"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>',
   budget: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="2"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="12" y1="14" x2="17" y2="14"/></svg>',
+  zoho_clean: '<svg viewBox="0 0 24 24"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>',
   calendar: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
   lock: '<svg viewBox="0 0 24 24"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
@@ -44,7 +45,7 @@ function renderAppView(state, activeTab) {
   const sidebarHtml = renderSidebar(state, tab, companyDisplay);
   const topbarHtml = renderMainTopbar(state, tab, companyDisplay);
 
-  if (!state.tb && state.activeWorkspace) {
+  if (!state.tb && state.activeWorkspace && tab !== 'zoho_clean') {
     app.innerHTML = `
       <div class="dash-shell">
         ${sidebarHtml}
@@ -54,13 +55,13 @@ function renderAppView(state, activeTab) {
             <div class="empty-ws-card" id="ws-empty-drop">
               <h3>${lang === 'ar' ? `مساحة عمل: ${escHtml(companyDisplay)}` : `Workspace: ${escHtml(companyDisplay)}`}</h3>
               <p>${lang === 'ar'
-                ? 'ارفع ميزانية أو أكثر (.xlsx) لهذه الشركة — سيتم حفظ كل ملف كتقرير مستقل في IndexedDB على جهازك.'
-                : 'Upload 1 or more Trial Balances (.xlsx) for this company — each file is saved as an independent report in IndexedDB.'}</p>
+                ? 'ارفع ميزانية أو أكثر (.xlsx / .xls) لهذه الشركة — يدعم النظام الصيغة القياسية وملفات Zoho Books مباشرة.'
+                : 'Upload 1 or more Trial Balances (.xlsx / .xls) — supports both standard MIZAN and Zoho Books exports.'}</p>
               <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap;">
-                <button type="button" class="ctrl-pill dark" id="btn-ws-upload">${lang === 'ar' ? 'رفع ميزانية أو أكثر (.xlsx)' : 'Upload 1 or more Trial Balances (.xlsx)'}</button>
+                <button type="button" class="ctrl-pill dark" id="btn-ws-upload">${lang === 'ar' ? 'رفع ميزانية أو أكثر (.xlsx / .xls)' : 'Upload Trial Balances (.xlsx / .xls)'}</button>
                 <button type="button" class="ctrl-pill" id="btn-ws-sample">${t('home.sample')}</button>
               </div>
-              <input type="file" id="ws-file-input" accept=".xlsx" multiple hidden>
+              <input type="file" id="ws-file-input" accept=".xlsx,.xls" multiple hidden>
               <div id="ws-status-slot"></div>
             </div>
           </div>
@@ -71,38 +72,42 @@ function renderAppView(state, activeTab) {
     return;
   }
 
-  const tb = state.tb;
-  const c = tb.checks;
-
-  const noticeItems = [];
-  if (!c.balanced) {
-    noticeItems.push({
-      id: 'unbalanced-banner',
-      text: t('unbalanced.banner')
-        .replace('{diff}', fmtAmount(Math.abs(c.balanceDiff || 0)))
-        .replace('{side}', (c.balanceDiff || 0) >= 0 ? t('unbalanced.debit_high') : t('unbalanced.credit_high')),
-    });
-  }
-  if (!c.totalsRowHonest) {
-    noticeItems.push({
-      id: 'totals-dishonest',
-      text: t('source.totals_dishonest').replace('{diff}', fmtAmount(c.balanceDiff)),
-    });
-  }
-
-  const comparisonSelectorBar = state.comparisonMode ? renderComparisonSelectorBar(state) : '';
-
   let mainBody = '';
-  if (tab === 'overview') {
-    mainBody = renderOverviewDashboard(state, companyDisplay, periodDisplay, noticeItems, comparisonSelectorBar);
-  } else if (tab === 'statements') {
-    mainBody = comparisonSelectorBar + renderStatementsView(state, state.substmt);
-  } else if (tab === 'ratios') {
-    mainBody = comparisonSelectorBar + renderRatiosView(state);
-  } else if (tab === 'charts') {
-    mainBody = comparisonSelectorBar + renderBespokeChartsView(state, companyDisplay, periodDisplay);
-  } else if (tab === 'budget') {
-    mainBody = renderBudgetView(state, companyDisplay, periodDisplay);
+  if (tab === 'zoho_clean') {
+    mainBody = renderZohoNormalizerView(state, companyDisplay, periodDisplay);
+  } else {
+    const tb = state.tb;
+    const c = tb.checks;
+
+    const noticeItems = [];
+    if (!c.balanced) {
+      noticeItems.push({
+        id: 'unbalanced-banner',
+        text: t('unbalanced.banner')
+          .replace('{diff}', fmtAmount(Math.abs(c.balanceDiff || 0)))
+          .replace('{side}', (c.balanceDiff || 0) >= 0 ? t('unbalanced.debit_high') : t('unbalanced.credit_high')),
+      });
+    }
+    if (!c.totalsRowHonest) {
+      noticeItems.push({
+        id: 'totals-dishonest',
+        text: t('source.totals_dishonest').replace('{diff}', fmtAmount(c.balanceDiff)),
+      });
+    }
+
+    const comparisonSelectorBar = state.comparisonMode ? renderComparisonSelectorBar(state) : '';
+
+    if (tab === 'overview') {
+      mainBody = renderOverviewDashboard(state, companyDisplay, periodDisplay, noticeItems, comparisonSelectorBar);
+    } else if (tab === 'statements') {
+      mainBody = comparisonSelectorBar + renderStatementsView(state, state.substmt);
+    } else if (tab === 'ratios') {
+      mainBody = comparisonSelectorBar + renderRatiosView(state);
+    } else if (tab === 'charts') {
+      mainBody = comparisonSelectorBar + renderBespokeChartsView(state, companyDisplay, periodDisplay);
+    } else if (tab === 'budget') {
+      mainBody = renderBudgetView(state, companyDisplay, periodDisplay);
+    }
   }
 
   app.innerHTML = `
@@ -239,6 +244,7 @@ function renderSidebar(state, activeTab, companyDisplay) {
     ['ratios', SVG_ICONS.ratios, t('tabs.ratios')],
     ['charts', SVG_ICONS.charts, t('tabs.charts')],
     ['budget', SVG_ICONS.budget, lang === 'ar' ? 'الموازنة التقديرية' : 'Budget'],
+    ['zoho_clean', SVG_ICONS.zoho_clean, lang === 'ar' ? 'تهيئة وتجميع الميزان' : 'Zoho TB Cleaner'],
   ].map(([k, icon, label]) => `
     <button type="button" class="sb-nav-btn${k === activeTab ? ' active' : ''}" data-tab="${k}">
       ${icon}
@@ -302,7 +308,7 @@ function renderSidebar(state, activeTab, companyDisplay) {
             ${SVG_ICONS.plus}
             <span>${lang === 'ar' ? 'إضافة ميزانية جديدة' : 'Add New Budget'}</span>
           </button>
-          <input type="file" id="sb-period-input" accept=".xlsx" multiple hidden>
+          <input type="file" id="sb-period-input" accept=".xlsx,.xls" multiple hidden>
         </div>
 
         <div class="sb-short-divider"></div>
@@ -314,7 +320,7 @@ function renderSidebar(state, activeTab, companyDisplay) {
             <span>${lang === 'ar' ? 'مقارنة الملفات' : 'Compare Files'}</span>
           </button>
           ${comparisonItems}
-          <input type="file" id="compare-input" accept=".xlsx" hidden>
+          <input type="file" id="compare-input" accept=".xlsx,.xls" hidden>
         </div>
 
         <div class="sb-short-divider"></div>
@@ -361,6 +367,7 @@ function renderMainTopbar(state, tab, companyDisplay) {
     ratios: t('tabs.ratios'),
     charts: t('tabs.charts'),
     budget: lang === 'ar' ? 'الموازنة التقديرية' : 'Budget',
+    zoho_clean: lang === 'ar' ? 'تهيئة وتجميع الميزان (Zoho Books)' : 'Zoho TB Normalizer',
   };
   const rootCrumb = lang === 'ar' ? 'مساحات العمل' : 'Workspaces';
   const sep = lang === 'ar' ? '‹' : '›';
@@ -389,7 +396,7 @@ function renderMainTopbar(state, tab, companyDisplay) {
 }
 
 // ============================================================================
-// CLEAN OVERVIEW DASHBOARD (KPIs + CellColumnTrend + DitherDonutChart + Summary)
+// CLEAN OVERVIEW DASHBOARD
 // ============================================================================
 
 function renderOverviewDashboard(state, companyDisplay, periodDisplay, noticeItems, comparisonSelectorBar) {
@@ -504,7 +511,7 @@ function renderOverviewDashboard(state, companyDisplay, periodDisplay, noticeIte
 }
 
 // ============================================================================
-// 21ST.DEV CHARTLINE — Smooth Dotted-Area Wave Chart (Charts & Comparison Tabs)
+// SMOOTH DOTTED-AREA WAVE CHART
 // ============================================================================
 
 function getDottedWaveSeries(state) {
@@ -765,7 +772,7 @@ function wireDottedWaveChart(app, state, uid = 'wave1') {
 }
 
 // ============================================================================
-// POSITION COLUMNS & HORIZONTAL CHARTS (Charts Tab)
+// POSITION COLUMNS & HORIZONTAL CHARTS
 // ============================================================================
 
 function renderPositionColumnsChart(state) {
@@ -1207,7 +1214,7 @@ function wireDitherDonutPanel(app, state) {
 }
 
 // ============================================================================
-// CELL COLUMN TREND — Exact 21st.dev Dense Stacked Cells + Sand Grain + 4 KPI Tabs
+// CELL COLUMN TREND
 // ============================================================================
 
 function cctNiceMax(max) {
@@ -1560,7 +1567,7 @@ function renderPixelMatrixPanel(state) {
 }
 
 // ============================================================================
-// BESPOKE CHARTS TAB (6-Mode Switcher)
+// BESPOKE CHARTS TAB
 // ============================================================================
 
 function renderBespokeChartsView(state, companyDisplay, periodDisplay) {
@@ -1953,11 +1960,13 @@ function wireDashboardShell(app, state) {
     });
   }
 
-  wireDitherDonutPanel(app, state);
-  wireCellColumnTrend(app, state);
-  wireDottedWaveChart(app, state, 'charts-wave');
-  wireDottedWaveChart(app, state, 'cmp-wave');
-  wireBudgetFlagshipChart(state, budgetComparisonRows(state));
+  if (state.tb) {
+    wireDitherDonutPanel(app, state);
+    wireCellColumnTrend(app, state);
+    wireDottedWaveChart(app, state, 'charts-wave');
+    wireDottedWaveChart(app, state, 'cmp-wave');
+    wireBudgetFlagshipChart(state, budgetComparisonRows(state));
+  }
 
   const barTip = document.getElementById('bar-chart-tip');
   if (barTip) {
@@ -2057,6 +2066,31 @@ function wireDashboardShell(app, state) {
     state.activeTab = 'budget';
     renderAppView(state, state.activeTab);
     showBudgetSavedToast();
+  });
+
+  // ---- Zoho TB Normalizer interactions ----
+  const zohoInp = document.getElementById('zoho-file-input');
+  document.getElementById('btn-zoho-upload')?.addEventListener('click', () => zohoInp?.click());
+  zohoInp?.addEventListener('change', () => {
+    const f = zohoInp.files && zohoInp.files[0];
+    if (f && window.__mizanNormalizeZohoFile) window.__mizanNormalizeZohoFile(f);
+    zohoInp.value = '';
+  });
+  document.getElementById('btn-zoho-download')?.addEventListener('click', () => {
+    if (window.__mizanDownloadCleanedZoho) window.__mizanDownloadCleanedZoho();
+  });
+  document.getElementById('btn-zoho-apply')?.addEventListener('click', () => {
+    if (window.__mizanApplyNormalizedZoho) window.__mizanApplyNormalizedZoho();
+  });
+  app.querySelectorAll('[data-zoho-group-toggle]').forEach(row => {
+    row.addEventListener('click', () => {
+      const code = row.dataset.zohoGroupToggle;
+      const detail = app.querySelector(`[data-zoho-group-detail="${code}"]`);
+      if (!detail) return;
+      const willOpen = detail.hidden;
+      detail.hidden = !willOpen;
+      row.classList.toggle('open', willOpen);
+    });
   });
 
   const emptyDrop = document.getElementById('ws-empty-drop');
@@ -2373,7 +2407,7 @@ function renderEquityChange(s) {
 }
 
 // ============================================================================
-// TWO DEDICATED PERIOD-COMPARISON VIEWS (With Dotted Wave Chart)
+// TWO DEDICATED PERIOD-COMPARISON VIEWS
 // ============================================================================
 
 function comparisonRowsFor(state, kind) {
@@ -2435,10 +2469,7 @@ function renderComparisonView(state, kind) {
 }
 
 // ============================================================================
-// STANDALONE BUDGET TAB (الموازنة التقديرية) — التغير vs الموازنة
-// Builds the full list of budgetable lines dynamically from the canonical
-// statement lines (Position + Income + Net Profit) with their exact original
-// file names, while preserving compatibility with legacy target keys.
+// STANDALONE BUDGET TAB (الموازنة التقديرية)
 // ============================================================================
 
 let __budgetEditMode = false;
@@ -2450,8 +2481,6 @@ const LEGACY_BUDGET_KEY_ALIASES = {
   net_profit: 'netProfit',
 };
 
-// Returns ALL budgetable lines from both Financial Position and Income Statement
-// with their exact original Arabic & English labels from the workbook statements.
 function getAllBudgetLines(state) {
   const posLines = (state.statements && state.statements.position && state.statements.position.lines) || [];
   const incLines = (state.statements && state.statements.income && state.statements.income.lines) || [];
@@ -2460,7 +2489,6 @@ function getAllBudgetLines(state) {
   const all = [];
   const seen = new Set();
 
-  // 1. Income Statement lines (using exact statement line names)
   for (const l of incLines) {
     if (!l || !l.key || seen.has(l.key)) continue;
     seen.add(l.key);
@@ -2476,7 +2504,6 @@ function getAllBudgetLines(state) {
     });
   }
 
-  // Computed Net Profit line
   if (!seen.has('netProfit')) {
     seen.add('netProfit');
     all.push({
@@ -2490,7 +2517,6 @@ function getAllBudgetLines(state) {
     });
   }
 
-  // 2. Statement of Financial Position lines (Assets, Liabilities, Equity)
   for (const l of posLines) {
     if (!l || !l.key || l.key === 'net_profit' || seen.has(l.key)) continue;
     seen.add(l.key);
@@ -2660,7 +2686,6 @@ function budgetDiagnosis(state, r, st) {
     };
   }
 
-  // Income statement cost & expense lines
   if (st.favorable) {
     return {
       issue: isAr
@@ -3002,9 +3027,6 @@ function renderBudgetEmptyState() {
   `;
 }
 
-// Budget entry/edit form: lists ALL canonical lines (Income Statement +
-// Financial Position) with their exact original names, actual التغير الفعلي
-// badge, and clean blank numeric inputs (placeholder="") for الموازنة التقديرية.
 function renderBudgetEntryForm(state) {
   const isAr = lang === 'ar';
   const targets = state.budgetTargets || {};
@@ -3053,6 +3075,165 @@ function renderBudgetEntryForm(state) {
     </div>
   `;
 }
+
+// ============================================================================
+// ZOHO BOOKS / ERP TRIAL BALANCE NORMALIZER VIEW (تهيئة وتجميع الميزان)
+// ============================================================================
+
+function renderZohoNormalizerView(state, companyDisplay, periodDisplay) {
+  const isAr = lang === 'ar';
+  const norm = state.zohoNormalized || (state.tb && state.tb.zohoNormalized) || null;
+
+  const head = `
+    <div class="dash-title-row">
+      <h1>${isAr ? 'تهيئة وتجميع الميزان (Zoho Books)' : 'Trial Balance Normalizer (Zoho Books)'}</h1>
+      <div class="dash-action-pills">
+        <button type="button" class="ctrl-pill" id="btn-zoho-upload">+ ${isAr ? 'رفع ملف Zoho خام (.xlsx / .xls)' : 'Upload Raw Zoho File'}</button>
+        ${norm ? `
+          <button type="button" class="ctrl-pill" id="btn-zoho-download">${isAr ? 'تنزيل ميزان منظّم (.xlsx)' : 'Download Cleaned (.xlsx)'} ↓</button>
+          <button type="button" class="ctrl-pill dark" id="btn-zoho-apply">${isAr ? 'اعتماد وتشغيل الميزانية في MIZAN' : 'Run Full Budget in MIZAN'} ↗</button>
+        ` : ''}
+      </div>
+    </div>
+    <input type="file" id="zoho-file-input" accept=".xlsx,.xls" hidden>
+    <div id="zoho-status-slot"></div>
+  `;
+
+  if (!norm) {
+    return `${head}
+      <div class="budget-empty-card">
+        <h3>${isAr ? 'تحويل وتجميع ميزان المراجعة الخام تلقائياً' : 'Automatically Clean & Group Raw Zoho Trial Balances'}</h3>
+        <p class="muted-note">${isAr
+          ? 'ارفع ملف ميزان المراجعة بصيغة Zoho Books — سيقوم النظام بفصل القيود المباشرة، وتجميع البنود المتشابهة في 22 بنداً موحداً (العملاء، السلف، العهد، البنوك، المخزون، الموردون والمقاولون، الإيرادات والمصاريف)، وضبط التوازن الحسابي 100%.'
+          : 'Upload a Zoho Books Trial Balance export — MIZAN will separate direct parent postings, group similar accounts into 22 canonical buckets, and verify 100% debit/credit balance.'}</p>
+        <button type="button" class="ctrl-pill dark" id="btn-zoho-upload-empty" onclick="document.getElementById('zoho-file-input').click()">
+          ${isAr ? 'اختيار ملف Zoho Books (.xlsx / .xls)' : 'Select Zoho Books File (.xlsx / .xls)'}
+        </button>
+      </div>
+    `;
+  }
+
+  const t = norm.totals;
+  const isBalanced = Math.abs(t.diff) <= 1.0;
+
+  const kpis = `
+    <div class="nested-kpi-grid" style="grid-template-columns: repeat(4, 1fr); margin-bottom: 18px;">
+      <div class="nkpi-outer">
+        <div class="nkpi-inner"><div class="nkpi-text">
+          <span class="nkpi-label">${isAr ? 'إجمالي الحركة المدينة' : 'TOTAL DEBIT'}</span>
+          <span class="nkpi-number">${fmtAmount(t.dr)}</span>
+        </div></div>
+        <div class="nkpi-footer"><span class="nkpi-info-icon">i</span><span class="nkpi-delta up">${t.accountCount} ${isAr ? 'حساب فعّال' : 'active accounts'}</span></div>
+      </div>
+      <div class="nkpi-outer">
+        <div class="nkpi-inner"><div class="nkpi-text">
+          <span class="nkpi-label">${isAr ? 'إجمالي الحركة الدائنة' : 'TOTAL CREDIT'}</span>
+          <span class="nkpi-number">${fmtAmount(t.cr)}</span>
+        </div></div>
+        <div class="nkpi-footer"><span class="nkpi-info-icon">i</span><span class="nkpi-delta up">${t.groupCount} ${isAr ? 'بند مجمّع' : 'grouped buckets'}</span></div>
+      </div>
+      <div class="nkpi-outer">
+        <div class="nkpi-inner"><div class="nkpi-text">
+          <span class="nkpi-label">${isAr ? 'فرق التوازن الحسابي' : 'BALANCE DIFFERENCE'}</span>
+          <span class="nkpi-number">${fmtAmount(Math.abs(t.diff))}</span>
+        </div></div>
+        <div class="nkpi-footer"><span class="nkpi-info-icon">i</span><span class="nkpi-delta ${isBalanced ? 'up' : 'down'}">${isBalanced ? (isAr ? 'متزن 100%' : '100% Balanced') : (isAr ? 'يوجد فرق' : 'Imbalance')}</span></div>
+      </div>
+      <div class="nkpi-outer">
+        <div class="nkpi-inner"><div class="nkpi-text">
+          <span class="nkpi-label">${isAr ? 'قيود رئيسية مفصولة' : 'DIRECT PARENT POSTINGS'}</span>
+          <span class="nkpi-number">${t.directParentCount}</span>
+        </div></div>
+        <div class="nkpi-footer"><span class="nkpi-info-icon">i</span><span class="nkpi-delta neutral">${isAr ? 'تم منع تكرار الجمع' : 'Double-count prevented'}</span></div>
+      </div>
+    </div>
+  `;
+
+  let lastSec = '';
+  const groupRowsHtml = norm.groups.map(g => {
+    let secRow = '';
+    if (g.secAr !== lastSec) {
+      lastSec = g.secAr;
+      secRow = `<tr class="section-row"><td colspan="7">${escHtml(`${g.mainAr} — ${g.secAr}`)}</td></tr>`;
+    }
+    const subRows = g.items.map(acc => `
+      <tr>
+        <td class="muted-note" style="font-size:0.78rem;">${escHtml(acc.origGroup)}</td>
+        <td>${escHtml(acc.name)}</td>
+        <td class="num">${fmtAmount(acc.ob)}</td>
+        <td class="num">${fmtAmount(acc.dr)}</td>
+        <td class="num">${fmtAmount(acc.cr)}</td>
+        <td class="num">${fmtAmount(acc.cb)}</td>
+      </tr>
+    `).join('');
+
+    return `${secRow}
+      <tr class="note-master-row" data-zoho-group-toggle="${escAttr(g.code)}" style="cursor:pointer;">
+        <td class="note-chevron-cell"><span class="note-chevron">▸</span></td>
+        <td class="num code"><strong>${escHtml(g.code)}</strong></td>
+        <td><strong>${escHtml(isAr ? g.ar : g.en)}</strong> <span class="note-count-pill">${g.count}</span></td>
+        <td class="num">${fmtAmount(g.ob)}</td>
+        <td class="num">${fmtAmount(g.dr)}</td>
+        <td class="num">${fmtAmount(g.cr)}</td>
+        <td class="num"><strong>${fmtAmount(g.cb)}</strong></td>
+      </tr>
+      <tr class="note-detail-row" data-zoho-group-detail="${escAttr(g.code)}" hidden>
+        <td colspan="7">
+          ${g.items.length ? `
+            <table class="stmt-table">
+              <thead><tr>
+                <th>${isAr ? 'المسار الأصلي' : 'Original Path'}</th>
+                <th>${isAr ? 'اسم الحساب' : 'Account Name'}</th>
+                <th class="num">${isAr ? 'أول المدة' : 'Opening'}</th>
+                <th class="num">${isAr ? 'مدين' : 'Debit'}</th>
+                <th class="num">${isAr ? 'دائن' : 'Credit'}</th>
+                <th class="num">${isAr ? 'آخر المدة' : 'Closing'}</th>
+              </tr></thead>
+              <tbody>${subRows}</tbody>
+            </table>
+          ` : `<p class="muted-note">${isAr ? 'لا توجد حسابات فرعية تحت هذا البند.' : 'No accounts in this bucket.'}</p>`}
+        </td>
+      </tr>
+    `;
+  }).join('');
+
+  return `${head}
+    ${kpis}
+    <div class="card">
+      <div class="panel-head" style="margin-bottom:10px;">
+        <span class="panel-title">${isAr ? 'ميزان المراجعة المجمّع (اضغط على أي بند لعرض حساباته الفرعية)' : 'GROUPED TRIAL BALANCE (CLICK ANY ROW TO EXPAND)'}</span>
+        <span class="muted-note">${escHtml(norm.fileName)}</span>
+      </div>
+      <table class="stmt-table">
+        <thead><tr>
+          <th class="note-chevron-cell"></th>
+          <th>${isAr ? 'الكود' : 'Code'}</th>
+          <th>${isAr ? 'البند المجمّع الموحّد' : 'Unified Group'}</th>
+          <th class="num">${isAr ? 'أول المدة' : 'Opening'}</th>
+          <th class="num">${isAr ? 'مدين' : 'Debit'}</th>
+          <th class="num">${isAr ? 'دائن' : 'Credit'}</th>
+          <th class="num">${isAr ? 'آخر المدة' : 'Closing'}</th>
+        </tr></thead>
+        <tbody>
+          ${groupRowsHtml}
+          <tr class="grand-row">
+            <td></td>
+            <td>${isAr ? 'المجموع' : 'Total'}</td>
+            <td>${isAr ? `إجمالي ${t.accountCount} حساب` : `Total ${t.accountCount} accounts`}</td>
+            <td class="num">${fmtAmount(t.ob)}</td>
+            <td class="num">${fmtAmount(t.dr)}</td>
+            <td class="num">${fmtAmount(t.cr)}</td>
+            <td class="num">${fmtAmount(t.cb)}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+// ============================================================================
+// COLLAPSIBLE NOTES
+// ============================================================================
 
 let __notesAllOpen = false;
 

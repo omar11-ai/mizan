@@ -1,5 +1,5 @@
 // App conductor: IndexedDB multi-company vault persistence, JSON Backup,
-// SHA-256 PIN hashing, single-budget mode, and Full Two-Budget Comparison Dashboard mode.
+// SHA-256 PIN hashing, single-budget mode, Zoho Normalizer, and Full Two-Budget Comparison Dashboard mode.
 
 const LEGACY_VAULT_KEY = 'mizan_vault_v1';
 const IDB_NAME = 'mizan_vault_db';
@@ -32,6 +32,9 @@ const state = {
   activeReportId: null,
   budgetTargets: null,
   budgetSource: null,
+  zohoNormalized: null,
+  zohoPendingTb: null,
+  zohoPendingFile: '',
 };
 
 // ============================================================================
@@ -164,24 +167,11 @@ async function verifyWorkspacePin(storedPin, enteredPin) {
 // ============================================================================
 // 2.5 EXCEL BUDGET AUTO-DETECTION
 // ============================================================================
-// Scans a SheetJS workbook for real budget targets before any budget UI is
-// shown. Two detection routes (either may produce targets):
-//   a) a dedicated budget sheet — its name matches /budget|الموازنة|تقدير|estimate/i
-//      AND it carries the six standard TB headers; its الرصيد الحالي column
-//      is read as the target per account code.
-//   b) a budget/target column on any sheet — a header cell matching
-//      /budget|target|plan|الموازنة|المستهدف|المخطط|التقديري/i next to the
-//      standard TB headers; that column is read as the target per row.
-// Targets are then rolled up from leaf accounts to the canonical v8
-// statement-line keys, so the comparison table lines up 1:1 with the actuals.
-// When nothing real is found, both budgetTargets and budgetSource stay null —
-// never a placeholder number.
 
 const BUDGET_SHEET_NAME_RE = /budget|الموازنة|تقدير|estimate/i;
 const BUDGET_COLUMN_HEADER_RE = /budget|target|plan|الموازنة|المستهدف|المخطط|التقديري/i;
 const BUDGET_CODE_COL_HEADER = 'رقم الحساب';
 const BUDGET_BALANCE_COL_HEADER = 'الرصيد الحالي';
-// Minimum rows with a non-empty numeric target before detection counts as real.
 const BUDGET_MIN_ROWS = 1;
 
 function budgetToNum(v) {
@@ -191,8 +181,6 @@ function budgetToNum(v) {
   return Number.isFinite(n) ? n : null;
 }
 
-// Finds the row (within HEADER_SCAN_LIMIT) and columns of the standard TB
-// header block, plus an optional extra budget-column index in that same row.
 function findBudgetHeaderRow(rows) {
   for (let i = 0; i < Math.min(10, rows.length); i++) {
     const header = (rows[i] || []).map(c => String(c ?? '').trim());
@@ -209,8 +197,6 @@ function findBudgetHeaderRow(rows) {
   return null;
 }
 
-// Reads {code → target} from one sheet given a header map. Returns null when
-// no real numeric target values exist (codes without values are skipped).
 function extractBudgetTargetsFromRows(rows, headerRowIdx, codeIdx, nameIdx, valueIdx) {
   const targets = {};
   let valued = 0;
@@ -218,7 +204,7 @@ function extractBudgetTargetsFromRows(rows, headerRowIdx, codeIdx, nameIdx, valu
     const r = rows[i] || [];
     const code = String(r[codeIdx] ?? '').trim();
     if (!code || code.toLowerCase() === 'nan') continue;
-    if (nameIdx !== -1 && String(r[nameIdx] ?? '').trim() === 'المجموع') continue; // totals row is never an account
+    if (nameIdx !== -1 && String(r[nameIdx] ?? '').trim() === 'المجموع') continue;
     const val = budgetToNum(r[valueIdx]);
     if (val === null) continue;
     targets[code] = val;
@@ -231,7 +217,6 @@ function sheetToRows(sheet) {
   return XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: null });
 }
 
-// Route (a): the sheet's own الرصيد الحالي column on a budget-named sheet.
 function detectTargetsOnBudgetSheet(sheet) {
   const rows = sheetToRows(sheet);
   const h = findBudgetHeaderRow(rows);
@@ -242,7 +227,6 @@ function detectTargetsOnBudgetSheet(sheet) {
   return extractBudgetTargetsFromRows(rows, h.headerRowIdx, h.codeIdx, h.nameIdx, balanceIdx);
 }
 
-// Route (b): an extra budget/target column on any sheet with TB headers.
 function detectTargetsOnBudgetColumn(sheet) {
   const rows = sheetToRows(sheet);
   const h = findBudgetHeaderRow(rows);
@@ -250,10 +234,6 @@ function detectTargetsOnBudgetColumn(sheet) {
   return extractBudgetTargetsFromRows(rows, h.headerRowIdx, h.codeIdx, h.nameIdx, h.budgetIdx);
 }
 
-// Aggregates {code → target} to {lineKey → target} using the same sign-aware
-// classifier the actuals pipeline uses, so each target lands on the statement
-// line its actual will appear on (flip flags normalize the sign too). Parent
-// rows of the current TB are skipped so hierarchies never double-count.
 function rollupBudgetTargets(codeTargets, sampleTb) {
   if (!codeTargets) return null;
   const classify = (typeof v8classify !== 'undefined')
@@ -267,8 +247,6 @@ function rollupBudgetTargets(codeTargets, sampleTb) {
 
   const leafMap = new Map((sampleTb && sampleTb.leaves || []).map(l => [l.code, l]));
   const codes = Object.keys(codeTargets);
-  // Parent rows roll up from their leaves — skip them (hierarchy prefix test
-  // runs over both the budget codes themselves and the current TB rows).
   const allCodes = new Set([...codes, ...(sampleTb && sampleTb.rows || []).map(r => r.code)]);
   const parentCodes = new Set(codes.filter(c =>
     [...allCodes].some(o => o !== c && o.startsWith(c))));
@@ -285,16 +263,12 @@ function rollupBudgetTargets(codeTargets, sampleTb) {
     real++;
   }
   if (real < BUDGET_MIN_ROWS) return null;
-  // Drop lines whose rolled target rounds to zero — never show a fake 0 target.
   for (const k of Object.keys(rolled)) {
     if (Math.abs(rolled[k]) < 0.01) delete rolled[k];
   }
   return Object.keys(rolled).length ? rolled : null;
 }
 
-// Entry point: scan a whole workbook. Returns { budgetTargets, budgetSource }
-// with both null when nothing real is detected. tb is the parsed trial balance
-// of the same file (used for sign-aware classification during rollup).
 function detectBudgetFromWorkbook(wb, tb) {
   if (!wb || !wb.SheetNames || !wb.Sheets) return { budgetTargets: null, budgetSource: null };
   let codeTargets = null;
@@ -369,11 +343,9 @@ async function importVaultBackupFile(file) {
 }
 
 // ============================================================================
-// 4. TWO-BUDGET MERGER ENGINE (Combines Current TB + Previous TB into Full Model)
+// 4. TWO-BUDGET MERGER ENGINE
 // ============================================================================
 
-// Parses DD-MM-YYYY, D-M-YYYY and YYYY-MM-DD period labels into a timestamp.
-// Returns NaN when the string is not a recognizable date.
 function parsePeriodDate(str) {
   const s = String(str || '').trim();
   if (!s) return NaN;
@@ -392,8 +364,6 @@ function parsePeriodDate(str) {
   return NaN;
 }
 
-// Returns the two reports ordered chronologically: [newer (Current), older (Previous)].
-// When a period label is not a parseable date, the declared order is kept.
 function orderReportsChronologically(repA, repB) {
   const ta = parsePeriodDate(repA && (repA.period || repA.fileName));
   const tb = parsePeriodDate(repB && (repB.period || repB.fileName));
@@ -416,7 +386,6 @@ function mergeTrialBalancesForComparison(curTb, prevTb) {
     };
   });
 
-  // Include any leaf accounts that existed in previous TB but not in current TB
   for (const pl of (prevTb.leaves || [])) {
     if (!curCodes.has(pl.code)) {
       mergedLeaves.push({
@@ -464,8 +433,6 @@ function activateFullComparison(curRep, prevRep, opts) {
   hydrateReportIntoState(mergedTb, state.fileName, false, true);
 }
 
-// Persists an executed comparison pair into the active workspace (IndexedDB)
-// so it can be re-opened from the sidebar history list.
 function persistComparisonPairToWorkspace(curRep, prevRep, curLabel, prevLabel) {
   const vault = loadVault();
   const ws = vault.workspaces.find(w => w.id === state.activeWorkspaceId);
@@ -591,7 +558,6 @@ window.__mizanOpenComparisonDashboard = () => {
   if (reports.length >= 2) {
     const activeRep = reports.find(r => r.id === state.activeReportId) || reports[0];
     const otherRep = reports.find(r => r.id !== activeRep.id) || reports[1];
-    // The chronologically newer report becomes Current, the older becomes Previous.
     const [curRep, prevRep] = orderReportsChronologically(activeRep, otherRep);
     activateFullComparison(curRep, prevRep);
   } else {
@@ -615,7 +581,6 @@ window.__mizanCompareFile = async (file) => {
     if (!curTb) return;
     const fakeCurRep = { id: state.activeReportId || 'cur', period: state.period || state.fileName, fileName: state.fileName, tb: curTb };
     const fakePrevRep = { id: 'ext_' + Date.now(), period: extractPeriodFromFilename(file.name) || file.name, fileName: file.name, tb: prevTb };
-    // External files are not persisted into the comparison history.
     activateFullComparison(fakeCurRep, fakePrevRep, { noPersist: true });
   } catch (err) {
     console.error('compare failed', err);
@@ -641,10 +606,6 @@ window.__mizanSetBenchmark = (key, value) => {
   }
 };
 
-// Manual budget entry: stores targets on the current report snapshot inside
-// the active workspace (IndexedDB) and marks the source as 'manual'. In
-// comparison mode the targets attach to the comparison's Current report.
-// Passing null/empty targets clears the budget so the empty state returns.
 window.__mizanSaveBudgetTargets = (targets) => {
   if (!state.activeWorkspaceId || !(state.rawCurrentTb || state.tb)) return false;
   const clean = {};
@@ -711,13 +672,9 @@ window.__mizanLoadFileIntoWs = (file) => {
   );
 };
 
-// Multi-file upload: accepts a FileList or an array of .xlsx files, saves each
-// file as its own independent report inside the active workspace (deduplicated
-// by period/filename), then sorts the workspace chronologically and activates
-// the newest report as the current view.
 window.__mizanLoadFilesIntoWs = async (files) => {
   if (!state.activeWorkspaceId) return;
-  const list = Array.from(files || []).filter(f => f && /\.xlsx$/i.test(f.name));
+  const list = Array.from(files || []).filter(f => f && /\.(xlsx|xls)$/i.test(f.name));
   if (!list.length) return;
 
   const vault = loadVault();
@@ -752,10 +709,9 @@ window.__mizanLoadFilesIntoWs = async (files) => {
       showErr(lang === 'ar' ? res.msgAr : res.msgEn);
       continue;
     }
-    const periodFromFile = extractPeriodFromFilename(res.fileName);
+    const periodFromFile = (res.tb && res.tb.zohoNormalized && res.tb.zohoNormalized.period) || extractPeriodFromFilename(res.fileName);
     const dedupeKey = periodFromFile || res.fileName;
     if (existingKeys.has(dedupeKey)) {
-      // Same period/filename already saved — treat as a re-upload, not a new report.
       continue;
     }
     existingKeys.add(dedupeKey);
@@ -774,7 +730,6 @@ window.__mizanLoadFilesIntoWs = async (files) => {
   }
 
   if (saved > 0) {
-    // Chronological order (oldest → newest); unparseable periods count as oldest.
     ws.reports.sort((a, b) => {
       const ta = parsePeriodDate(a.period || a.fileName);
       const tb = parsePeriodDate(b.period || b.fileName);
@@ -783,8 +738,6 @@ window.__mizanLoadFilesIntoWs = async (files) => {
       return va - vb;
     });
 
-    // Only a full parse of the workspace rewrites the active report id; the
-    // newest report (last chronologically) becomes the current view.
     const newest = ws.reports[ws.reports.length - 1];
     vault.activeWorkspaceId = ws.id;
     vault.activeReportId = newest.id;
@@ -805,7 +758,6 @@ window.__mizanLoadFilesIntoWs = async (files) => {
     hydrateReportIntoState(newest.tb, newest.fileName, false, false,
       { budgetTargets: newest.budgetTargets || null, budgetSource: newest.budgetSource || null });
   } else if (failed === 0 && slot) {
-    // All files were duplicates of already-saved periods.
     slot.innerHTML = `<div class="reading-note">${escHtml(lang === 'ar'
       ? 'جميع الملفات المختارة محفوظة مسبقاً بنفس الفترة.'
       : 'All selected files are already saved with the same period.')}</div>`;
@@ -824,6 +776,52 @@ window.__mizanLoadSampleIntoWs = async () => {
   } catch (err) {
     console.error(err);
   }
+};
+
+// ============================================================================
+// 6. ZOHO BOOKS / ERP TRIAL BALANCE NORMALIZER ACTIONS
+// ============================================================================
+
+window.__mizanNormalizeZohoFile = (file) => {
+  if (!file) return;
+  readTrialBalanceFile(
+    file,
+    (tb, fileName) => {
+      if (tb && tb.zohoNormalized) {
+        state.zohoNormalized = tb.zohoNormalized;
+        state.zohoPendingTb = tb;
+        state.zohoPendingFile = fileName;
+        state.activeTab = 'zoho_clean';
+        renderCurrentView();
+      } else {
+        onParsed(tb, fileName, null);
+      }
+    },
+    err => {
+      const slot = document.getElementById('zoho-status-slot');
+      if (slot) slot.innerHTML = `<div class="error-box">${escHtml(lang === 'ar' ? err.msgAr : err.msgEn)}</div>`;
+    }
+  );
+};
+
+window.__mizanApplyNormalizedZoho = () => {
+  const tb = state.zohoPendingTb || (state.zohoNormalized && typeof buildMizanTbFromZoho === 'function' ? buildMizanTbFromZoho(state.zohoNormalized) : null);
+  const fileName = state.zohoPendingFile || (state.zohoNormalized && state.zohoNormalized.fileName) || 'Zoho_Cleaned.xlsx';
+  if (!tb) return;
+  if (!state.company && state.zohoNormalized && state.zohoNormalized.companyName) {
+    state.company = state.zohoNormalized.companyName;
+  }
+  if (!state.period && state.zohoNormalized && state.zohoNormalized.period) {
+    state.period = state.zohoNormalized.period;
+  }
+  state.activeTab = 'overview';
+  onParsed(tb, fileName, null);
+};
+
+window.__mizanDownloadCleanedZoho = async () => {
+  const norm = state.zohoNormalized || (state.tb && state.tb.zohoNormalized);
+  if (!norm || typeof downloadCleanedZohoExcel !== 'function') return;
+  await downloadCleanedZohoExcel(norm, lang);
 };
 
 function showTopbar(show) {
@@ -1007,8 +1005,9 @@ function hydrateReportIntoState(tb, fileName, shouldPersist, isMergedComparison 
   if (!isMergedComparison) {
     state.rawCurrentTb = tb;
   }
-  // Budget targets: explicitly passed in (fresh detection, a stored report
-  // snapshot, or manual entry) — otherwise none. Never invented here.
+  if (tb && tb.zohoNormalized) {
+    state.zohoNormalized = tb.zohoNormalized;
+  }
   state.budgetTargets = (budget && budget.budgetTargets) || null;
   state.budgetSource = (budget && budget.budgetTargets) ? (budget.budgetSource || null) : null;
   const fp = fingerprintTB(tb);
@@ -1031,7 +1030,9 @@ function hydrateReportIntoState(tb, fileName, shouldPersist, isMergedComparison 
   window.__mizanNotes = state.notes;
   state.substmt = 'position';
   state.fileName = fileName;
-  if (!state.period) state.period = extractPeriodFromFilename(fileName);
+  if (!state.period) {
+    state.period = (tb && tb.zohoNormalized && tb.zohoNormalized.period) || extractPeriodFromFilename(fileName);
+  }
 
   if (shouldPersist) {
     persistCurrentReportToWorkspace();
@@ -1069,6 +1070,9 @@ function resetToHome() {
   state.period = '';
   state.budgetTargets = null;
   state.budgetSource = null;
+  state.zohoNormalized = null;
+  state.zohoPendingTb = null;
+  state.zohoPendingFile = '';
   state.activeWorkspaceId = null;
   state.activeWorkspace = null;
   state.activeReportId = null;
