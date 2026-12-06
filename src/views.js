@@ -1735,6 +1735,35 @@ function wireDashboardShell(app, state) {
     b.addEventListener('click', () => window.__mizanSetSubStmt(b.dataset.substmt));
   });
 
+  const notesToggleAll = document.getElementById('btn-notes-toggle-all');
+  if (notesToggleAll) {
+    notesToggleAll.addEventListener('click', () => {
+      __notesAllOpen = !__notesAllOpen;
+      app.querySelectorAll('tr.note-detail-row').forEach(row => {
+        row.hidden = !__notesAllOpen;
+      });
+      app.querySelectorAll('tr.note-master-row').forEach(row => {
+        row.classList.toggle('open', __notesAllOpen);
+        row.setAttribute('aria-expanded', String(__notesAllOpen));
+      });
+      notesToggleAll.textContent = __notesAllOpen
+        ? (lang === 'ar' ? 'طي الكل' : 'Collapse All')
+        : (lang === 'ar' ? 'فتح الكل' : 'Expand All');
+    });
+  }
+
+  app.querySelectorAll('[data-note-toggle]').forEach(row => {
+    row.addEventListener('click', () => {
+      const idx = row.dataset.noteToggle;
+      const detail = app.querySelector(`[data-note-detail="${idx}"]`);
+      if (!detail) return;
+      const willOpen = detail.hidden;
+      detail.hidden = !willOpen;
+      row.classList.toggle('open', willOpen);
+      row.setAttribute('aria-expanded', String(willOpen));
+    });
+  });
+
   app.querySelectorAll('[data-switch-report]').forEach(btn => {
     btn.addEventListener('click', () => {
       if (window.__mizanSwitchReport) window.__mizanSwitchReport(btn.dataset.switchReport);
@@ -2345,13 +2374,23 @@ function renderComparisonView(state, kind) {
   `;
 }
 
+let __notesAllOpen = false;
+
+function noteDetailCount(note) {
+  if (note.schedule) return note.schedule.rows?.length || 0;
+  if (note.breakdown) return note.breakdown.length;
+  return note.items?.length || 0;
+}
+
 function renderNotes(s) {
   const notes = (typeof window !== 'undefined' && window.__mizanNotes)
     ? window.__mizanNotes : [];
   if (!notes.length) return '';
-  let html = '';
-  for (const note of notes) {
+  const unit = lang === 'ar' ? 'حساب' : 'account' + (lang === 'ar' ? '' : 's');
+  const rows = notes.map((note, idx) => {
     const title = lang === 'ar' ? note.ar : note.en;
+    const count = noteDetailCount(note);
+    const open = __notesAllOpen;
     let inner = '';
     if (note.schedule) {
       const sched = note.schedule;
@@ -2406,7 +2445,37 @@ function renderNotes(s) {
     } else {
       inner = `<p class="muted-note">${lang === 'ar' ? 'لا توجد أرصدة تحت هذا البند في الفترة الحالية.' : 'No balances under this line in the current period.'}</p>`;
     }
-    html += `<div class="card"><h3>${escHtml(title)}</h3>${inner}</div>`;
-  }
-  return html;
+    return `
+      <tr class="note-master-row${open ? ' open' : ''}" data-note-toggle="${idx}" aria-expanded="${open}">
+        <td class="note-chevron-cell"><span class="note-chevron">▸</span></td>
+        <td class="note-title-cell">
+          <span class="note-title-text">${escHtml(title)}</span>
+          ${count ? `<span class="note-count-pill">${count} ${unit}</span>` : ''}
+        </td>
+        <td class="num">${fmtAmount(note.current)}</td>
+        <td class="num">${fmtAmount(note.previous)}</td>
+      </tr>
+      <tr class="note-detail-row"${open ? '' : ' hidden'} data-note-detail="${idx}">
+        <td colspan="4">${inner}</td>
+      </tr>`;
+  }).join('');
+  const expandLabel = __notesAllOpen
+    ? (lang === 'ar' ? 'طي الكل' : 'Collapse All')
+    : (lang === 'ar' ? 'فتح الكل' : 'Expand All');
+  return `
+    <div class="card notes-card">
+      <div class="notes-card-head">
+        <h3>${lang === 'ar' ? 'ملخص الملاحظات' : 'Notes Summary'}</h3>
+        <button type="button" class="ctrl-pill" id="btn-notes-toggle-all">${expandLabel}</button>
+      </div>
+      <table class="stmt-table notes-master-table">
+        <thead><tr>
+          <th class="note-chevron-cell"></th>
+          <th>${t('stmt.line')}</th>
+          <th class="num">${t('stmt.current')}</th>
+          <th class="num">${t('stmt.previous')}</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>`;
 }

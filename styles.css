@@ -590,6 +590,26 @@ body.is-dashboard .topbar { position: fixed; width: 1px; height: 1px; overflow: 
   .dash-sidebar { width: 100%; height: auto; position: static; border-inline-end: none; border-bottom: 1px solid var(--line); }
 }
 .muted-note { color: var(--muted); font-size: 0.84rem; margin: 0; }
+
+/* ---- Collapsible drill-down Notes (الملاحظات المكملة للقوائم المالية) ---- */
+.notes-card-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 12px; flex-wrap: wrap; }
+.notes-card-head h3 { margin: 0; }
+.notes-master-table .note-master-row { cursor: pointer; transition: background 0.18s ease; }
+.notes-master-table .note-master-row:hover td { background: #f6f7f9; }
+.notes-master-table .note-master-row.open td { background: #eff0f3; border-bottom-color: transparent; }
+.note-chevron-cell { width: 30px; }
+.note-chevron { display: inline-block; color: var(--muted); font-size: 0.9rem; line-height: 1; transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
+[dir="rtl"] .note-chevron { font-size: 1rem; }
+.note-master-row.open .note-chevron { transform: rotate(90deg); color: var(--obsidian); }
+[dir="rtl"] .note-master-row.open .note-chevron { transform: rotate(-90deg); }
+.note-title-cell { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.note-title-text { font-weight: 600; color: var(--obsidian); }
+.note-count-pill { display: inline-flex; align-items: center; background: var(--surface-recessed); border: 1px solid var(--line); color: var(--muted); border-radius: 999px; padding: 2px 10px; font-size: 0.72rem; font-weight: 600; font-family: var(--font-mono); white-space: nowrap; }
+.note-master-row:hover .note-count-pill, .note-master-row.open .note-count-pill { border-color: var(--line-strong); color: var(--ink-soft); }
+.note-detail-row td { background: var(--surface-recessed); padding: 0; border-bottom: 1px solid var(--line); }
+.note-detail-row > td > .stmt-table { background: transparent; }
+.note-detail-row > td > .stmt-table th { background: transparent; }
+.note-detail-row > td > .muted-note { padding: 12px 16px; }
 .stmt-table tr.fail-row td { background: var(--red-bg); }
 .stmt-table tr.check-ok td { color: var(--green); font-weight: 500; }
 .stmt-table tr.check-fail td { color: var(--red); font-weight: 700; background: var(--red-bg); }
