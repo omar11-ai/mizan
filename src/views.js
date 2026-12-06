@@ -2,7 +2,6 @@
 
 let __pixelChartMode = 'ratios';
 let __donutSideMode = 'assets';
-let __overviewChartMode = 'tiles'; // tiles | wave | bar | hbar
 let __chartTypeMode = 'wave'; // wave | tiles | donut | bar | hbar | matrix
 let __ditherDonutTab = 'assets';
 let __ditherDonutChart = null;
@@ -12,6 +11,8 @@ let __auditDrawerOpen = false;
 let __wsDropdownOpen = false;
 let __ddUnlockTarget = null;
 let __ddPinError = false;
+let __waveHiddenSeries = new Set();
+let __waveMetricTab = 'revexp';
 
 const SVG_ICONS = {
   overview: '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>',
@@ -383,7 +384,7 @@ function renderMainTopbar(state, tab, companyDisplay) {
 }
 
 // ============================================================================
-// OVERVIEW DASHBOARD (With Interactive Switcher: Tiles | Wave | Columns | Horizontal)
+// CLEAN OVERVIEW DASHBOARD (KPIs + CellColumnTrend + DitherDonutChart + Summary)
 // ============================================================================
 
 function renderOverviewDashboard(state, companyDisplay, periodDisplay, noticeItems, comparisonSelectorBar) {
@@ -470,41 +471,9 @@ function renderOverviewDashboard(state, companyDisplay, periodDisplay, noticeIte
     </div>
   `;
 
-  // Overview Chart Mode Bar (Tiles | Dotted Wave | Columns | Horizontal)
-  const ovModes = [
-    ['tiles', lang === 'ar' ? 'مربعات الأداء' : 'Tile Matrix'],
-    ['wave', lang === 'ar' ? 'تموجات منقّطة' : 'Dotted Wave'],
-    ['bar', lang === 'ar' ? 'أعمدة رأسية' : 'Columns'],
-    ['hbar', lang === 'ar' ? 'أعمدة أفقية' : 'Horizontal'],
-  ];
-  const ovSwitcher = `
-    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-      <span style="font-size:0.84rem; font-weight:700; color:var(--muted);">
-        ${lang === 'ar' ? 'العرض التفاعلي للبيانات المالية' : 'INTERACTIVE VISUALIZATION'}
-      </span>
-      <div class="seg-toggle">
-        ${ovModes.map(([id, lbl]) =>
-          `<button type="button" class="${__overviewChartMode === id ? 'active' : ''}" data-ov-chart-mode="${id}">${escHtml(lbl)}</button>`
-        ).join('')}
-      </div>
-    </div>
-  `;
-
-  let primaryVisual = '';
-  if (__overviewChartMode === 'wave') {
-    primaryVisual = renderDottedWaveChart(state, 'overview-wave');
-  } else if (__overviewChartMode === 'bar') {
-    primaryVisual = renderPositionColumnsChart(state);
-  } else if (__overviewChartMode === 'hbar') {
-    primaryVisual = renderPositionHorizontalChart(state);
-  } else {
-    primaryVisual = renderCellColumnTrend(state);
-  }
-
   const chartsRow = `
     <div class="overview-flagship-stack">
-      ${ovSwitcher}
-      ${primaryVisual}
+      ${renderCellColumnTrend(state)}
       ${renderDitherDonutPanel(state)}
     </div>
   `;
@@ -530,12 +499,8 @@ function renderOverviewDashboard(state, companyDisplay, periodDisplay, noticeIte
 }
 
 // ============================================================================
-// 21ST.DEV CHARTLINE — Smooth Dotted-Area Wave Chart with Pulsing Endpoint,
-// Crosshair Tooltip, Series Toggles & Semantic Up/Down Delta Pill
+// 21ST.DEV CHARTLINE — Smooth Dotted-Area Wave Chart (Charts & Comparison Tabs)
 // ============================================================================
-
-let __waveHiddenSeries = new Set();
-let __waveMetricTab = 'revexp'; // revexp | position
 
 function getDottedWaveSeries(state) {
   const k = state.summary.keyFigures;
@@ -555,7 +520,6 @@ function getDottedWaveSeries(state) {
       sub: escHtml(state.period || (lang === 'ar' ? 'تحليل مقارن للبنود' : 'Comparative Ledger')),
       headline: fmtAmount(k.totalAssets),
       delta: deltaPct,
-      higherIsBetter: true,
       labels,
       series: [
         { key: 'cur', label: lang === 'ar' ? 'الفترة الحالية' : 'Current Period', color: '#163E9A', values: curVals },
@@ -564,7 +528,6 @@ function getDottedWaveSeries(state) {
     };
   }
 
-  // Default: Revenue & Expenses multi-step flow across key P&L milestones
   const rows = [
     { lbl: lang === 'ar' ? 'إيراد النشاط' : 'Operating Rev', cur: Math.max(0, inc.lines.find(l => l.key === 'revenue')?.cur || 0), prev: Math.max(0, inc.lines.find(l => l.key === 'revenue')?.prev || 0) },
     { lbl: lang === 'ar' ? 'إجمالي الإيرادات' : 'Total Revenue', cur: Math.max(0, inc.revenue), prev: Math.max(0, inc.revenuePrev) },
@@ -582,7 +545,6 @@ function getDottedWaveSeries(state) {
     sub: escHtml(state.period || (lang === 'ar' ? 'التحليل المرحلي للقائمة' : 'Income Statement Trajectory')),
     headline: fmtAmount(k.revenue),
     delta: deltaPct,
-    higherIsBetter: true,
     labels: rows.map(r => r.lbl),
     series: [
       { key: 'cur', label: lang === 'ar' ? 'الفترة الحالية' : 'Current Period', color: '#163E9A', values: rows.map(r => r.cur) },
@@ -798,7 +760,7 @@ function wireDottedWaveChart(app, state, uid = 'wave1') {
 }
 
 // ============================================================================
-// POSITION COLUMNS & HORIZONTAL CHARTS (Shared across Overview & Charts Tab)
+// POSITION COLUMNS & HORIZONTAL CHARTS (Charts Tab)
 // ============================================================================
 
 function renderPositionColumnsChart(state) {
@@ -1958,16 +1920,8 @@ function wireDashboardShell(app, state) {
 
   wireDitherDonutPanel(app, state);
   wireCellColumnTrend(app, state);
-  wireDottedWaveChart(app, state, 'overview-wave');
   wireDottedWaveChart(app, state, 'charts-wave');
   wireDottedWaveChart(app, state, 'cmp-wave');
-
-  app.querySelectorAll('[data-ov-chart-mode]').forEach(btn => {
-    btn.addEventListener('click', () => {
-      __overviewChartMode = btn.dataset.ovChartMode;
-      renderAppView(state, state.activeTab);
-    });
-  });
 
   const barTip = document.getElementById('bar-chart-tip');
   if (barTip) {
