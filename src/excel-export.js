@@ -672,7 +672,21 @@ function buildWorkbook(state, ExcelJS) {
 
     styleSectionBanner(wsCF, cr, isAr ? 'أولاً: التدفقات النقدية من الأنشطة التشغيلية' : 'Operating Activities', 2, 4); cr++;
     const rOpStart = cr;
-    cfRow(isAr ? 'التغير في نتيجة الفترة' : 'Change in period result', `${ISNAME}!${isCell.net_profit.cur}-${ISNAME}!${isCell.net_profit.prev}`, INC.netProfit - INC.prevNetProfit, isAr ? 'من قائمة الدخل المقارنة' : 'From Income Statement');
+    // IAS 7 indirect method. Starting point is the period's net profit, and
+    // the add-backs below are only the non-cash lines (accumulated-depreciation
+    // movement and the investment-loss provision): everything else in the sheet
+    // is a pure balance movement, so with the previous-TB imbalance reconciling
+    // line the statement ties Opening + Net change = Closing to the halala.
+    const depDelta = delta('fixed_assets'); // cost↑ less accum-dep↑ ⇒ NBV shrink = depreciation
+    const invLossD = delta('inv_loss');
+    cfRow(isAr ? 'صافي ربح / (خسارة) الفترة' : 'Net profit / (loss) for the period',
+      `${ISNAME}!${isCell.net_profit.cur}`, INC.netProfit,
+      isAr ? 'من قائمة الدخل' : 'From Income Statement');
+    cfRow(isAr ? 'تسويات البنود غير النقدية (إهلاك الأصول الثابتة)' : 'Non-cash adjustments: Depreciation',
+      `-(${depDelta.f})`, -depDelta.v);
+    cfRow(isAr ? 'التغير في مخصص خسائر الاستثمار (غير نقدي)' : 'Change in investment-loss provision (non-cash)',
+      `(${invLossD.f})`, invLossD.v,
+      isAr ? 'التزام غير نقدي — لا يستهلك نقداً' : 'Non-cash liability — no cash impact');
     const recv = delta('receivables');
     cfRow(isAr ? 'التغير في العملاء (ذمم مدينة)' : 'Change in trade receivables', `-(${recv.f})`, -recv.v);
     const wipD = delta('wip');
@@ -684,19 +698,18 @@ function buildWorkbook(state, ExcelJS) {
     const eosD = delta('emp_prov');
     cfRow(isAr ? 'التغير في الموردين والذمم الدائنة الأخرى' : 'Change in payables & other liabilities', `(${supD.f})+(${oclD.f})+(${eosD.f})`, supD.v + oclD.v + eosD.v);
     const rOpEnd = cr - 1;
-    const cfoVal = (INC.netProfit - INC.prevNetProfit) - recv.v - wipD.v - ocaD.v + (supD.v + oclD.v + eosD.v);
+    const cfoVal = INC.netProfit - depDelta.v + invLossD.v - recv.v - wipD.v - ocaD.v + (supD.v + oclD.v + eosD.v);
     const rCfo = cfRow(isAr ? 'صافي التدفقات النقدية من الأنشطة التشغيلية' : 'Net cash from operating activities', `SUM(C${rOpStart}:C${rOpEnd})`, cfoVal, '', true);
 
     styleSectionBanner(wsCF, cr, isAr ? 'ثانياً: التدفقات النقدية من الأنشطة الاستثمارية' : 'Investing Activities', 2, 4); cr++;
     const rInvStart = cr;
-    const faD = delta('fixed_assets');
-    cfRow(isAr ? 'صافي التغير في الأصول الثابتة' : 'Net change in fixed assets', `-(${faD.f})`, -faD.v);
+    // fixed-asset movement lives once, in CFO, as the depreciation add-back
     const invReD = delta('inv_re');
     cfRow(isAr ? 'إضافات استثمارات عقارية' : 'Additions to investment properties', `-(${invReD.f})`, -invReD.v);
     const invFnD = delta('inv_funds');
     cfRow(isAr ? 'متحصلات تصفية الاستثمار في صناديق عقارية' : 'Proceeds from real estate funds', `-(${invFnD.f})`, -invFnD.v);
     const rInvEnd = cr - 1;
-    const cfiVal = -faD.v - invReD.v - invFnD.v;
+    const cfiVal = -invReD.v - invFnD.v;
     const rCfi = cfRow(isAr ? 'صافي التدفقات النقدية من الأنشطة الاستثمارية' : 'Net cash from investing activities', `SUM(C${rInvStart}:C${rInvEnd})`, cfiVal, '', true);
 
     styleSectionBanner(wsCF, cr, isAr ? 'ثالثاً: التدفقات النقدية من الأنشطة التمويلية' : 'Financing Activities', 2, 4); cr++;
@@ -707,16 +720,57 @@ function buildWorkbook(state, ExcelJS) {
     const rpDrD = delta('related_dr');
     cfRow(isAr ? 'صافي حركة حسابات الأطراف ذات العلاقة' : 'Net related-party movements', `(${rpCrD.f})-(${rpDrD.f})`, rpCrD.v - rpDrD.v);
     const retD = delta('retained');
-    cfRow(isAr ? 'التغير في الأرباح المبقاة والتسويات' : 'Change in retained earnings', `(${retD.f})`, retD.v);
+    // retained movement net of the prior-period result: the previous profit
+    // sits on its own equity line in the comparative column and closes into
+    // retained earnings without any cash movement, so it is backed out here
+    cfRow(isAr ? 'التغير في الأرباح المبقاة والتسويات' : 'Change in retained earnings',
+      `(${retD.f})-(${ISNAME}!${isCell.net_profit.prev})`, retD.v - INC.prevNetProfit,
+      isAr ? 'صافي الحركة باستبعاد نتيجة الفترة السابقة المرحلة (غير نقدي)' : 'Net of prior-period result reclass (non-cash)');
+    // capital + reserves + prior-year adjustments (equity movements other
+    // than retained earnings above and the period result already in CFO)
+    const capD = delta('capital');
+    const resD = delta('reserves');
+    const priorD = delta('prior_adj');
+    const eqMovF = `(${capD.f})+(${resD.f})+(${priorD.f})`;
+    const eqMovV = capD.v + resD.v + priorD.v;
+    cfRow(isAr ? 'التغير في رأس المال والاحتياطيات والتسويات' : 'Change in capital, reserves & adjustments',
+      eqMovF, eqMovV,
+      isAr ? 'حركات حقوق الملكية غير الناتجة عن نتيجة الفترة' : 'Equity movements other than the period result');
     const rFinEnd = cr - 1;
-    const cffVal = loanD.v + (rpCrD.v - rpDrD.v) + retD.v;
+    const cffVal = loanD.v + (rpCrD.v - rpDrD.v) + (retD.v - INC.prevNetProfit) + eqMovV;
     const rCff = cfRow(isAr ? 'صافي التدفقات النقدية من الأنشطة التمويلية' : 'Net cash from financing activities', `SUM(C${rFinStart}:C${rFinEnd})`, cffVal, '', true);
 
     const banksLine = P.lines.find(x => x.key === 'banks') || { cur: 0, prev: 0 };
     const odLine = P.lines.find(x => x.key === 'overdraft') || { cur: 0, prev: 0 };
     const openCash = (banksLine.prev || 0) - (odLine.prev || 0);
     const closeCash = (banksLine.cur || 0) - (odLine.cur || 0);
-    cfRow(isAr ? 'صافي التغير في النقد وما في حكمه خلال الفترة' : 'Net change in cash & equivalents', `C${rCfo}+C${rCfi}+C${rCff}`, cfoVal + cfiVal + cffVal, '', true);
+    // Reconciler before the net-change line: if either trial balance column
+    // does not balance, or unmapped "other" position lines (keys `other_` +
+    // section — distinct from the mapped other_debit / other_credit lines)
+    // moved without a dedicated cash-flow line, the gap flows into the cash
+    // tie, so it is disclosed here (0.00 on any balanced, fully-mapped pair).
+    // Unmapped assets enter with a minus (same side as cash in the balance
+    // identity); unmapped liabilities and equity with a plus.
+    const otherKeys = P.lines
+      .filter(l => /^other_(currentAssets|nonCurrentAssets|currentLiabilities|nonCurrentLiabilities|equity)$/.test(l.key))
+      .map(l => l.key);
+    const otherSign = k => /^other_(currentAssets|nonCurrentAssets)$/.test(k) ? -1 : 1;
+    const otherMovV = otherKeys.reduce((a, k) => {
+      const l = P.lines.find(x => x.key === k);
+      return a + otherSign(k) * ((l.cur || 0) - (l.prev || 0));
+    }, 0);
+    const otherMovF = otherKeys
+      .filter(k => bsCell[k] && Math.abs(((P.lines.find(x => x.key === k).cur || 0) - (P.lines.find(x => x.key === k).prev || 0))) > 0.005)
+      .map(k => `${otherSign(k) < 0 ? '-' : '+'}(${BSNAME}!${bsCell[k].cur}-${BSNAME}!${bsCell[k].prev})`)
+      .join('');
+    const curImb = P.totalAssets - (P.totalLiabilities + P.totalEquity);
+    const prevImb = P.totalAssetsPrev - (P.totalLiabilitiesPrev + P.totalEquityPrev);
+    const rImb = cfRow(isAr ? 'تسوية فرق توازن ميزان الفترة السابقة' : 'Trial-balance imbalance reconciliation',
+      `(${BSNAME}!${bsCell.total_assets.cur}-${BSNAME}!${bsCell.total_le.cur})-(${BSNAME}!${bsCell.total_assets.prev}-${BSNAME}!${bsCell.total_le.prev})${otherMovF}`,
+      curImb - prevImb + otherMovV,
+      isAr ? 'فرق توازن الحالي − السابق + حركة الحسابات غير المصنفة' : 'Current imbalance − prior imbalance + unmapped-account movements');
+    const netChange = cfoVal + cfiVal + cffVal + (curImb - prevImb) + otherMovV;
+    cfRow(isAr ? 'صافي التغير في النقد وما في حكمه خلال الفترة' : 'Net change in cash & equivalents', `C${rCfo}+C${rCfi}+C${rCff}+C${rImb}`, netChange, '', true);
     const odCell = bsCell.overdraft || null;
     const openF = odCell ? `${BSNAME}!${bsCell.banks.prev}-${BSNAME}!${odCell.prev}` : `${BSNAME}!${bsCell.banks.prev}`;
     const closeF = odCell ? `${BSNAME}!${bsCell.banks.cur}-${BSNAME}!${odCell.cur}` : `${BSNAME}!${bsCell.banks.cur}`;
@@ -739,8 +793,10 @@ function buildWorkbook(state, ExcelJS) {
 
     const BSNAME = `'${N.bs}'`;
     const ISNAME = `'${N.is}'`;
-    const sRef = key => `${BSNAME}!${bsCell[key].cur}`;
-    const sPrev = key => `${BSNAME}!${bsCell[key].prev}`;
+    // zero-only lines are omitted from the Balance Sheet, so absent cells
+    // resolve to a literal 0 rather than a dangling reference
+    const sRef = key => bsCell[key] ? `${BSNAME}!${bsCell[key].cur}` : '0';
+    const sPrev = key => bsCell[key] ? `${BSNAME}!${bsCell[key].prev}` : '0';
     const iRef = key => `${ISNAME}!${isCell[key].cur}`;
     const iPrev = key => `${ISNAME}!${isCell[key].prev}`;
 
