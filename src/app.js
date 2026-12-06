@@ -19,7 +19,7 @@ const state = {
   statements: null,
   activeTab: 'overview',
   substmt: 'position',
-  chartType: 'bar',
+  chartType: 'donut',
   homeGateOpen: false,
   unlockTarget: null,
   deleteTarget: null,

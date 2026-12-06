@@ -1060,6 +1060,40 @@ body.is-dashboard .topbar {
 .donut-legend-name { color: var(--ink); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .donut-legend-val { font-family: var(--font-mono); font-weight: 600; color: var(--obsidian); direction: ltr; font-size: 0.82rem; }
 
+/* DitherDonutChart — live HTML5 canvas dithered donut + breakdown list */
+.dither-donut-layout { display: flex; align-items: center; gap: 28px; flex-wrap: wrap; padding: 10px 0; }
+.dither-canvas-wrap { position: relative; width: 220px; height: 220px; flex-shrink: 0; margin: 0 auto; direction: ltr; }
+.dither-canvas-wrap canvas { width: 220px; height: 220px; display: block; cursor: pointer; }
+.dither-center-label { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; pointer-events: none; padding: 0 30px; }
+.dither-center-label span { font-size: 0.75rem; color: var(--muted); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.dither-center-label strong { font-family: var(--font-mono); font-size: 1.02rem; color: var(--obsidian); margin-top: 2px; direction: ltr; }
+.dither-center-label em { font-family: var(--font-mono); font-style: normal; font-size: 0.72rem; font-weight: 700; color: #D95D39; margin-top: 2px; direction: ltr; }
+.dither-center-label em[hidden] { display: none; }
+
+.dither-legend-list { flex: 1; min-width: 260px; display: flex; flex-direction: column; gap: 8px; }
+.dither-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 7px 12px; border-radius: 10px;
+  background: var(--surface-recessed); font-size: 0.84rem;
+  cursor: pointer; transition: background 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+.dither-row:hover, .dither-row.hovered { background: var(--surface); box-shadow: 0 2px 10px rgba(15, 23, 42, 0.08); transform: translateY(-1px); }
+.dither-dot { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
+.dither-name { color: var(--ink); font-weight: 500; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dither-amount { font-family: var(--font-mono); font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; font-weight: 600; color: var(--obsidian); font-size: 0.8rem; }
+.dither-pct {
+  font-family: var(--font-mono); font-variant-numeric: tabular-nums; direction: ltr;
+  font-size: 0.72rem; font-weight: 700; color: var(--ink-soft);
+  background: var(--surface); border: 1px solid var(--line); border-radius: 7px;
+  padding: 2px 7px; flex-shrink: 0;
+}
+.dither-row:hover .dither-pct, .dither-row.hovered .dither-pct { color: #D95D39; border-color: rgba(217, 93, 57, 0.35); }
+
+@media (prefers-reduced-motion: reduce) {
+  .dither-row { transition: none; }
+  .dither-row:hover, .dither-row.hovered { transform: none; }
+}
+
 .hbar-list { display: flex; flex-direction: column; gap: 14px; padding: 6px 0; }
 .hbar-item { display: flex; flex-direction: column; gap: 6px; }
 .hbar-top { display: flex; justify-content: space-between; gap: 12px; font-size: 0.86rem; }

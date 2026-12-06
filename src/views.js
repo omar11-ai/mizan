@@ -2,7 +2,9 @@
 
 let __pixelChartMode = 'ratios';
 let __donutSideMode = 'assets'; // assets | liabilities
-let __chartTypeMode = 'bar'; // bar | hbar | wave | donut | matrix
+let __chartTypeMode = 'donut'; // bar | hbar | wave | donut | matrix
+let __ditherDonutTab = 'assets'; // assets | liabilities | expenses
+let __ditherDonutChart = null;
 let __dashSearchQuery = '';
 let __auditDrawerOpen = false;
 let __wsDropdownOpen = false;
@@ -645,8 +647,383 @@ function renderUnifiedStructureDonutPanel(state) {
 }
 
 // ============================================================================
-// MATHEMATICALLY ACCURATE DUAL-COLUMN PIXEL MATRIX
+// DITHER DONUT (HTML5 Canvas) — dithered rounded-wedge renderer with spring
+// morphing, living pixel matrix, and synchronized breakdown list.
 // ============================================================================
+
+// High-contrast palette on light warm-ivory cards: charcoal, slate, cobalt,
+// terracotta tones so the dithered pixels pop cleanly.
+const DITHER_DONUT_COLORS = ['#0F172A', '#1E3A8A', '#D95D39', '#475569', '#64748B', '#94A3B8'];
+
+function ditherDonutData(state, which) {
+  if (which === 'expenses') {
+    const inc = state.statements.income;
+    const items = [
+      { label: lang === 'ar' ? 'تكلفة النشاط والمشتريات' : 'Cost of activity and purchases', val: inc.purchases },
+      { label: lang === 'ar' ? 'مصاريف التشغيل' : 'Operating expenses', val: inc.opExpenses },
+      { label: lang === 'ar' ? 'مصاريف إدارية وعمومية' : 'Administrative and general expenses', val: inc.adminExpenses },
+      { label: lang === 'ar' ? 'مصاريف دعاية وإعلان' : 'Advertising and publicity expenses', val: inc.advertising },
+      { label: lang === 'ar' ? 'مصاريف تمويل' : 'Financing expenses', val: inc.financing },
+    ];
+    return {
+      title: lang === 'ar' ? 'توزيع المصروفات' : 'EXPENSE BREAKDOWN',
+      center: lang === 'ar' ? 'إجمالي المصروفات' : 'Total Expenses',
+      total: items.reduce((a, i) => a + i.val, 0),
+      items,
+    };
+  }
+  const data = structureDonutData(state, which === 'liabilities' ? 'liabilities' : 'assets');
+  const positives = data.items.filter(i => i.val > 0.01);
+  const total = positives.reduce((a, i) => a + i.val, 0);
+  return { ...data, items: positives, total };
+}
+
+// Logical geometry (200x200 space, centered at 100,100).
+const DITHER_DONUT_GEO = { rIn: 55, rOut: 86, cr: 6, gap: 0.07, cell: 4.6 };
+
+function ditherHash(x, y) {
+  const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+  return s - Math.floor(s);
+}
+
+function drawRoundedWedge(ctx, cx, cy, rIn, rOut, aStart, aEnd, cr) {
+  const span = aEnd - aStart;
+  // Clamp the corner radius so narrow wedges and thin rings stay valid.
+  const maxCr = Math.min(cr, (rOut - rIn) / 2, (span / 2) * Math.min(rIn, rOut));
+  const dOut = maxCr / rOut;
+  const dIn = maxCr / rIn;
+  const pt = (r, a) => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  const rMid = (rIn + rOut) / 2;
+  const [cEx, cEy] = pt(rMid, aEnd);
+  const [cSx, cSy] = pt(rMid, aStart);
+  ctx.beginPath();
+  ctx.arc(cx, cy, rOut, aStart + dOut, aEnd - dOut, false);
+  ctx.quadraticCurveTo(cEx, cEy, ...pt(rIn, aEnd - dIn));
+  ctx.arc(cx, cy, rIn, aEnd - dIn, aStart + dIn, true);
+  ctx.quadraticCurveTo(cSx, cSy, ...pt(rIn, aStart + dIn));
+  ctx.closePath();
+}
+
+function ditherDonutSlices(items) {
+  const total = items.reduce((a, i) => a + i.val, 0) || 1;
+  const g = DITHER_DONUT_GEO;
+  let a = -Math.PI / 2; // start at 12 o'clock, clockwise
+  return items.map((it, idx) => {
+    const frac = it.val / total;
+    const span = Math.max(0.01, frac * Math.PI * 2 - g.gap);
+    const aStart = a + g.gap / 2;
+    const aEnd = aStart + span;
+    a += frac * Math.PI * 2;
+    return {
+      ...it, idx, frac,
+      pct: (frac * 100).toFixed(1),
+      color: DITHER_DONUT_COLORS[idx % DITHER_DONUT_COLORS.length],
+      aStart, aEnd, mid: (aStart + aEnd) / 2,
+    };
+  });
+}
+
+function mountDitherDonutCanvas(canvas, options) {
+  const GEO = DITHER_DONUT_GEO;
+  const LOGICAL = 200;
+  const CENTER = LOGICAL / 2;
+  const SCALE = Math.min(window.devicePixelRatio || 1, 2);
+  const reduceMotion = window.matchMedia
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const ctx = canvas.getContext('2d');
+  // Integer device scale so the backing store exactly matches the transform
+  // (fractional devicePixelRatio would offset/clip the logical 200x200 space).
+  const dpr = Math.max(1, Math.ceil(SCALE));
+  canvas.width = LOGICAL * dpr;
+  canvas.height = LOGICAL * dpr;
+
+  let slices = ditherDonutSlices(options.items);
+  // Per-wedge amplitude arrays aligned to the *previous* dataset's slice
+  // count, so growing/shrinking datasets still morph smoothly.
+  let fromAmps = slices.map(() => 1);
+  let toAmps = slices.map(() => 1);
+  let curAmps = slices.map(() => 1);
+  let morphStart = null; // epoch in ms, same clock as frame()
+  let hoveredIdx = -1;
+  let hoverStart = null; // epoch in ms, same clock as frame()
+  let disposed = false;
+
+  const MORPH_MS = 500;
+  const HOVER_MS = 160;
+  const easeOutExpo = t => (t >= 1 ? 1 : 1 - Math.pow(2, -10 * t));
+
+  function smoothstep(edge0, edge1, x) {
+    const t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
+    return t * t * (3 - 2 * t);
+  }
+
+  function setItems(newItems) {
+    const next = ditherDonutSlices(newItems);
+    fromAmps = slices.map((s, i) => curAmps[i] ?? 0);
+    while (fromAmps.length < next.length) fromAmps.push(0);
+    toAmps = next.map(() => 1);
+    slices = next;
+    curAmps = fromAmps.slice();
+    morphStart = performance.now();
+    hoveredIdx = -1;
+    hoverStart = null;
+    if (options.onHover) options.onHover(null);
+  }
+
+  function setHover(idx) {
+    if (hoveredIdx === idx) return;
+    hoveredIdx = idx;
+    hoverStart = performance.now();
+    if (options.onHover) options.onHover(idx >= 0 && idx < slices.length ? slices[idx] : null);
+  }
+
+  function hitTest(clientX, clientY) {
+    // Convert to logical coordinates, then polar angle & radius hit-testing.
+    const rect = canvas.getBoundingClientRect();
+    const x = (clientX - rect.left) / rect.width * LOGICAL;
+    const y = (clientY - rect.top) / rect.height * LOGICAL;
+    const dx = x - CENTER, dy = y - CENTER;
+    const dist = Math.hypot(dx, dy);
+    if (dist < GEO.rIn - 6 || dist > GEO.rOut + 10) return -1;
+    const ang = Math.atan2(dy, dx);
+    let best = -1;
+    let bestDist = Infinity;
+    for (const s of slices) {
+      let da = ang - s.mid;
+      while (da > Math.PI) da -= 2 * Math.PI;
+      while (da < -Math.PI) da += 2 * Math.PI;
+      if (Math.abs(da) <= (s.aEnd - s.aStart) / 2 + 0.03 && Math.abs(da) < bestDist) {
+        best = s.idx;
+        bestDist = Math.abs(da);
+      }
+    }
+    return best;
+  }
+
+  function drawWedge(s, amp, alpha, glow, t) {
+    const hoverGrow = (hoveredIdx === s.idx && hoverStart !== null)
+      ? easeOutExpo(Math.min(1, Math.max(0, (t - hoverStart) / HOVER_MS))) : 0;
+    const offset = hoverGrow * 6;
+    const cx = CENTER + Math.cos(s.mid) * offset;
+    const cy = CENTER + Math.sin(s.mid) * offset;
+
+    ctx.save();
+    drawRoundedWedge(ctx, cx, cy, GEO.rIn, GEO.rOut, s.aStart, s.aEnd, GEO.cr);
+    ctx.clip();
+
+    if (glow) {
+      // One soft colored halo stroke (shadowBlur = 6) instead of a shadow on
+      // every pixel fill, which would cost too much per frame.
+      ctx.save();
+      ctx.beginPath();
+      drawRoundedWedge(ctx, cx, cy, GEO.rIn, GEO.rOut, s.aStart, s.aEnd, GEO.cr);
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = 1.5;
+      ctx.shadowBlur = 6;
+      ctx.shadowColor = s.color;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.fillStyle = s.color;
+    const amplitude = Math.max(0, Math.min(1, amp));
+    const tAnim = reduceMotion ? 0 : t / 1000;
+    const cell = GEO.cell;
+    const sweep = GEO.rOut + 10;
+    const halfSpan = (s.aEnd - s.aStart) / 2;
+    for (let y = CENTER - sweep; y < CENTER + sweep; y += cell) {
+      for (let x = CENTER - sweep; x < CENTER + sweep; x += cell) {
+        const jitter = ditherHash(x, y) * cell - cell / 2;
+        const px = x + jitter, py = y + jitter;
+        const dx = px - cx, dy = py - cy;
+        const dist = Math.hypot(dx, dy);
+        if (dist < GEO.rIn - 1 || dist > GEO.rOut + 1) continue;
+        const a = Math.atan2(dy, dx);
+        let da = a - s.mid;
+        while (da > Math.PI) da -= 2 * Math.PI;
+        while (da < -Math.PI) da += 2 * Math.PI;
+        if (Math.abs(da) > halfSpan + 0.02) continue;
+        const radial = smoothstep(GEO.rIn, GEO.rOut, dist);
+        // Under prefers-reduced-motion the living wave is frozen at a mid-amplitude
+        // value so the dithered texture stays full and static instead of collapsing.
+        const wave = reduceMotion ? 0.9
+          : Math.sin(dist * 0.1 - tAnim) + Math.sin(a * 3 + tAnim * 1.5) + Math.sin(dx * 0.05 + dy * 0.05 + tAnim * 2);
+        const fullness = amplitude * radial + radial * (reduceMotion ? 0.4 : (0.12 + wave * 0.13));
+        if (fullness <= ditherHash(x + 7.3, y + 3.1)) continue;
+        ctx.globalAlpha = alpha * Math.min(1, 0.55 + radial * 0.45);
+        const size = cell * 0.82;
+        ctx.fillRect(px - size / 2, py - size / 2, size, size);
+      }
+    }
+    ctx.restore();
+  }
+
+  function frame(now) {
+    if (disposed) return;
+    const t = now;
+    if (morphStart !== null) {
+      const p = Math.min(1, (now - morphStart) / MORPH_MS);
+      const e = easeOutExpo(p);
+      curAmps = fromAmps.map((v, i) => v + ((toAmps[i] ?? 1) - v) * e);
+      if (p >= 1) morphStart = null;
+    } else {
+      curAmps = toAmps.slice();
+    }
+
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, LOGICAL, LOGICAL);
+
+    slices.forEach(s => {
+      let alpha = 1;
+      let glow = false;
+      if (hoveredIdx >= 0) {
+        if (s.idx === hoveredIdx) { alpha = 1.0; glow = true; }
+        else alpha = 0.25;
+      }
+      drawWedge(s, curAmps[s.idx] ?? 0, alpha, glow, t);
+    });
+
+    requestAnimationFrame(frame);
+  }
+
+  canvas.addEventListener('mousemove', e => {
+    setHover(hitTest(e.clientX, e.clientY));
+  });
+  canvas.addEventListener('mouseleave', () => setHover(-1));
+
+  requestAnimationFrame(frame);
+
+  return {
+    setItems,
+    setHover,
+    hitTest,
+    dispose() { disposed = true; },
+  };
+}
+
+function renderDitherDonutPanel(state) {
+  const data = ditherDonutData(state, __ditherDonutTab);
+  const total = data.items.reduce((a, i) => a + i.val, 0) || 1;
+  const tabs = [
+    ['assets', lang === 'ar' ? 'هيكل الأصول' : 'Asset Structure'],
+    ['liabilities', lang === 'ar' ? 'الالتزامات والملكية' : 'Liab. & Equity'],
+    ['expenses', lang === 'ar' ? 'توزيع المصروفات' : 'Expenses'],
+  ];
+  const rows = data.items.map((it, idx) => {
+    const color = DITHER_DONUT_COLORS[idx % DITHER_DONUT_COLORS.length];
+    const pct = ((it.val / total) * 100).toFixed(1);
+    return `
+      <div class="dither-row" data-dither-idx="${idx}">
+        <span class="dither-dot" style="background:${color};"></span>
+        <span class="dither-name">${escHtml(it.label)}</span>
+        <span class="dither-amount">${fmtAmount(it.val)}</span>
+        <span class="dither-pct">${pct}%</span>
+      </div>
+    `;
+  }).join('');
+  return `
+    <div class="panel-card">
+      <div class="panel-head">
+        <span class="panel-title" id="dither-panel-title">${escHtml(data.title)}</span>
+        <div class="seg-toggle" id="dither-tab-toggle">
+          ${tabs.map(([id, lbl]) =>
+            `<button type="button" class="${__ditherDonutTab === id ? 'active' : ''}" data-dither-tab="${id}">${escHtml(lbl)}</button>`).join('')}
+        </div>
+      </div>
+      <div class="dither-donut-layout">
+        <div class="dither-canvas-wrap">
+          <canvas id="dither-donut-canvas" width="220" height="220" aria-label="${escAttr(data.title)}"></canvas>
+          <div class="dither-center-label">
+            <span id="dither-center-name">${escHtml(data.center)}</span>
+            <strong id="dither-center-val">${formatCompactAxis(data.total)}</strong>
+            <em id="dither-center-pct" hidden></em>
+          </div>
+        </div>
+        <div class="dither-legend-list" id="dither-legend-list">
+          ${rows}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function wireDitherDonutPanel(app, state) {
+  const canvas = document.getElementById('dither-donut-canvas');
+  if (!canvas) return;
+  const centerName = document.getElementById('dither-center-name');
+  const centerVal = document.getElementById('dither-center-val');
+  const centerPct = document.getElementById('dither-center-pct');
+  const panelTitle = document.getElementById('dither-panel-title');
+  const legendList = document.getElementById('dither-legend-list');
+  const tabToggle = document.getElementById('dither-tab-toggle');
+
+  const currentData = () => ditherDonutData(state, __ditherDonutTab);
+  const showSlice = (slice) => {
+    const data = currentData();
+    if (!slice) {
+      centerName.textContent = data.center;
+      centerVal.textContent = formatCompactAxis(data.total);
+      centerPct.hidden = true;
+    } else {
+      centerName.textContent = slice.label;
+      centerVal.textContent = fmtAmount(slice.val);
+      centerPct.textContent = slice.pct + '%';
+      centerPct.hidden = false;
+    }
+  };
+
+  if (__ditherDonutChart) __ditherDonutChart.dispose();
+  __ditherDonutChart = mountDitherDonutCanvas(canvas, {
+    items: currentData().items,
+    onHover: showSlice,
+  });
+
+  const bindRows = () => {
+    legendList.querySelectorAll('.dither-row').forEach(row => {
+      const idx = parseInt(row.dataset.ditherIdx, 10);
+      row.addEventListener('mouseenter', () => {
+        row.classList.add('hovered');
+        if (__ditherDonutChart) __ditherDonutChart.setHover(idx);
+      });
+      row.addEventListener('mouseleave', () => {
+        row.classList.remove('hovered');
+        if (__ditherDonutChart) __ditherDonutChart.setHover(-1);
+      });
+    });
+  };
+  bindRows();
+
+  // Tab switching morphs the live canvas to the new dataset instead of a
+  // full re-render, so the 500ms exponential spring stays visible.
+  tabToggle.querySelectorAll('[data-dither-tab]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      __ditherDonutTab = btn.dataset.ditherTab;
+      const data = currentData();
+      const total = data.items.reduce((a, i) => a + i.val, 0) || 1;
+      tabToggle.querySelectorAll('[data-dither-tab]').forEach(b =>
+        b.classList.toggle('active', b === btn));
+      panelTitle.textContent = data.title;
+      __ditherDonutChart.setItems(data.items);
+      showSlice(null);
+      legendList.innerHTML = data.items.map((it, idx) => {
+        const color = DITHER_DONUT_COLORS[idx % DITHER_DONUT_COLORS.length];
+        const pct = ((it.val / total) * 100).toFixed(1);
+        return `
+          <div class="dither-row" data-dither-idx="${idx}">
+            <span class="dither-dot" style="background:${color};"></span>
+            <span class="dither-name">${escHtml(it.label)}</span>
+            <span class="dither-amount">${fmtAmount(it.val)}</span>
+            <span class="dither-pct">${pct}%</span>
+          </div>
+        `;
+      }).join('');
+      bindRows();
+    });
+  });
+}
+
+
 
 function formatCompactAxis(v) {
   const n = Math.abs(v);
@@ -864,7 +1241,7 @@ function renderBespokeChartsView(state, companyDisplay, periodDisplay) {
   if (activeMode === 'matrix') {
     mainVisual = renderPixelMatrixPanel(state);
   } else if (activeMode === 'donut') {
-    mainVisual = renderUnifiedStructureDonutPanel(state);
+    mainVisual = renderDitherDonutPanel(state);
   } else {
     const secKeys = ['currentAssets', 'nonCurrentAssets', 'currentLiabilities', 'nonCurrentLiabilities', 'equity'];
     const secs = secKeys.map(kk => p.sections[kk]);
@@ -1369,6 +1746,10 @@ function wireDashboardShell(app, state) {
       renderAppView(state, state.activeTab);
     });
   });
+
+  // Dither donut (canvas): mount the live renderer after the markup is in
+  // the DOM, and keep list rows ↔ wedges hover-synchronized.
+  wireDitherDonutPanel(app, state);
 
   // Interactive Donut: hover highlights & expands the slice, updates the center
   // readout, and shows a floating glass tooltip card.
