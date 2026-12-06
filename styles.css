@@ -1060,38 +1060,169 @@ body.is-dashboard .topbar {
 .donut-legend-name { color: var(--ink); font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .donut-legend-val { font-family: var(--font-mono); font-weight: 600; color: var(--obsidian); direction: ltr; font-size: 0.82rem; }
 
-/* DitherDonutChart — live HTML5 canvas dithered donut + breakdown list */
-.dither-donut-layout { display: flex; align-items: center; gap: 28px; flex-wrap: wrap; padding: 10px 0; }
-.dither-canvas-wrap { position: relative; width: 220px; height: 220px; flex-shrink: 0; margin: 0 auto; direction: ltr; }
-.dither-canvas-wrap canvas { width: 220px; height: 220px; display: block; cursor: pointer; }
-.dither-center-label { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; pointer-events: none; padding: 0 30px; }
-.dither-center-label span { font-size: 0.75rem; color: var(--muted); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.dither-center-label strong { font-family: var(--font-mono); font-size: 1.02rem; color: var(--obsidian); margin-top: 2px; direction: ltr; }
-.dither-center-label em { font-family: var(--font-mono); font-style: normal; font-size: 0.72rem; font-weight: 700; color: #D95D39; margin-top: 2px; direction: ltr; }
-.dither-center-label em[hidden] { display: none; }
+/* DitherDonutChart — dark obsidian card with silver dithered canvas donut */
+.dither-dark-card {
+  background: #181818;
+  color: #FFFFFF;
+  border: none;
+  border-radius: 24px;
+  padding: 24px;
+  box-shadow: 0 20px 50px -20px rgba(0, 0, 0, 0.35);
+}
+.dither-dark-card .panel-title.dither-title { color: rgba(255, 255, 255, 0.62); }
+.dither-dark-card .dither-pill-toggle {
+  display: inline-flex; gap: 4px; padding: 4px;
+  background: #131313; border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 999px;
+}
+.dither-dark-card .dither-pill-toggle button {
+  background: transparent; border: none; cursor: pointer;
+  color: rgba(255, 255, 255, 0.6); font-family: inherit; font-size: 0.78rem; font-weight: 600;
+  padding: 6px 13px; border-radius: 999px; white-space: nowrap;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+.dither-dark-card .dither-pill-toggle button.active { background: #2563EB; color: #FFFFFF; }
+.dither-dark-card .dither-pill-toggle button:not(.active):hover { color: rgba(255, 255, 255, 0.9); }
+.dither-donut-layout { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; padding: 10px 0 0; }
+.dither-canvas-wrap { position: relative; width: 200px; height: 200px; flex-shrink: 0; margin: 0 auto; direction: ltr; }
+.dither-canvas-wrap canvas { width: 200px; height: 200px; display: block; cursor: pointer; }
+.dither-center-badge {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; pointer-events: none; padding: 0 40px;
+}
+.dither-center-badge span {
+  font-size: 0.68rem; color: rgba(255, 255, 255, 0.72); font-weight: 600;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+  opacity: 0; transition: opacity 0.2s ease;
+}
+.dither-center-badge strong {
+  font-family: var(--font-mono); font-size: 0.98rem; color: #FFFFFF; margin-top: 2px; direction: ltr;
+  background: rgba(24, 24, 24, 0.88); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 14px; padding: 8px 14px;
+  box-shadow: 0 10px 26px -12px rgba(0, 0, 0, 0.6);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.dither-center-badge em {
+  font-family: var(--font-mono); font-style: normal; font-size: 0.7rem; font-weight: 700;
+  color: #38BDF8; margin-top: 4px; direction: ltr;
+  opacity: 0; transition: opacity 0.2s ease;
+}
+.dither-center-badge em[hidden] { display: none; }
+/* Idle: clean total only. Hovering a slice/row: full glass badge with name + pct. */
+.dither-center-badge.active span, .dither-center-badge.active em { opacity: 1; }
+.dither-center-badge.active strong { transform: scale(1.04); }
 
-.dither-legend-list { flex: 1; min-width: 260px; display: flex; flex-direction: column; gap: 8px; }
+.dither-legend-list { flex: 1; min-width: 240px; display: flex; flex-direction: column; gap: 8px; }
 .dither-row {
   display: flex; align-items: center; gap: 10px;
   padding: 7px 12px; border-radius: 10px;
-  background: var(--surface-recessed); font-size: 0.84rem;
-  cursor: pointer; transition: background 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+  background: rgba(255, 255, 255, 0.045); font-size: 0.84rem;
+  cursor: pointer; transition: background 0.15s ease, transform 0.15s ease;
 }
-.dither-row:hover, .dither-row.hovered { background: var(--surface); box-shadow: 0 2px 10px rgba(15, 23, 42, 0.08); transform: translateY(-1px); }
+.dither-row:hover, .dither-row.hovered { background: rgba(255, 255, 255, 0.1); transform: translateY(-1px); }
 .dither-dot { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
-.dither-name { color: var(--ink); font-weight: 500; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.dither-amount { font-family: var(--font-mono); font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; font-weight: 600; color: var(--obsidian); font-size: 0.8rem; }
+.dither-name { color: rgba(255, 255, 255, 0.88); font-weight: 500; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dither-amount { font-family: var(--font-mono); font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; font-weight: 600; color: rgba(255, 255, 255, 0.92); font-size: 0.8rem; }
 .dither-pct {
   font-family: var(--font-mono); font-variant-numeric: tabular-nums; direction: ltr;
-  font-size: 0.72rem; font-weight: 700; color: var(--ink-soft);
-  background: var(--surface); border: 1px solid var(--line); border-radius: 7px;
+  font-size: 0.72rem; font-weight: 700; color: rgba(255, 255, 255, 0.6);
+  background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 7px;
   padding: 2px 7px; flex-shrink: 0;
 }
-.dither-row:hover .dither-pct, .dither-row.hovered .dither-pct { color: #D95D39; border-color: rgba(217, 93, 57, 0.35); }
+.dither-row:hover .dither-pct, .dither-row.hovered .dither-pct { color: #38BDF8; border-color: rgba(56, 189, 248, 0.4); }
 
 @media (prefers-reduced-motion: reduce) {
   .dither-row { transition: none; }
   .dither-row:hover, .dither-row.hovered { transform: none; }
+}
+
+/* ============================================================================
+   CELL COLUMN TREND (cct-root) — warm-paper stacked rounded-cell column chart
+   ============================================================================ */
+.overview-flagship-grid {
+  display: grid;
+  grid-template-columns: 7fr 5fr;
+  gap: 20px;
+  margin-bottom: 20px;
+}
+@media (max-width: 1060px) { .overview-flagship-grid { grid-template-columns: 1fr; } }
+
+.cct-root {
+  background: #fbf9f4;
+  border-radius: 22px;
+  padding: 22px 24px 18px;
+  box-shadow: 0 0 0 1px rgba(20, 22, 28, 0.08), 0 24px 60px -28px rgba(20, 22, 28, 0.22);
+  display: flex; flex-direction: column; gap: 14px;
+}
+.cct-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.cct-title { font-size: 0.86rem; font-weight: 700; color: rgba(20, 22, 28, 0.72); }
+.cct-total { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 1.05rem; font-weight: 700; color: #14161c; direction: ltr; }
+
+.cct-plot { position: relative; flex: 1; min-height: 190px; direction: ltr; }
+.cct-cells {
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 3px;
+  height: 100%; width: 100%;
+}
+.cct-cell {
+  flex: 1; border-radius: 3px; background: rgba(20, 22, 28, 0.13);
+  transition: height 0.55s cubic-bezier(0.22, 1, 0.36, 1), background 0.18s ease;
+}
+.cct-cell.active { background: #2d5bff; }
+.cct-cell.cap { background: #8fa8ff; }
+.cct-hairline {
+  position: absolute; top: -6px; bottom: 0; width: 0;
+  border-inline-start: 1.5px dashed rgba(20, 22, 28, 0.32);
+  pointer-events: none;
+}
+.cct-hairline[hidden] { display: none; }
+.cct-tooltip {
+  position: absolute; top: 0; transform: translateX(-50%);
+  background: #ffffff; border-radius: 10px; padding: 7px 11px;
+  box-shadow: 0 0 0 1px rgba(20, 22, 28, 0.08), 0 12px 28px -12px rgba(20, 22, 28, 0.28);
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  pointer-events: none; white-space: nowrap; z-index: 30;
+}
+.cct-tooltip[hidden] { display: none; }
+.cct-tt-label { font-size: 0.68rem; font-weight: 600; color: rgba(20, 22, 28, 0.55); }
+.cct-tt-val { font-family: var(--font-mono); font-size: 0.82rem; color: #14161c; }
+.cct-pin {
+  position: absolute; bottom: -10px; left: 50%; transform: translateX(-50%);
+  background: #14161c; color: #ffffff; font-size: 0.62rem; font-weight: 700;
+  letter-spacing: 0.08em; border-radius: 999px; padding: 4px 14px;
+  pointer-events: none;
+}
+
+.cct-tabs {
+  position: relative; display: flex; gap: 4px; flex-wrap: wrap;
+  border-top: 1px solid rgba(20, 22, 28, 0.1); padding-top: 12px;
+}
+.cct-tab-indicator {
+  position: absolute; top: -1.5px; height: 2.5px; width: 0;
+  background: #2d5bff; border-radius: 999px;
+  transition: width 0.3s cubic-bezier(0.22, 1, 0.36, 1), transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.cct-tabs button {
+  background: transparent; border: none; cursor: pointer; font-family: inherit;
+  font-size: 0.76rem; font-weight: 600; color: rgba(20, 22, 28, 0.5);
+  padding: 6px 10px; border-radius: 8px; white-space: nowrap;
+  transition: color 0.18s ease, background 0.18s ease;
+}
+.cct-tabs button:hover { color: #14161c; }
+.cct-tabs button.active { color: #2d5bff; background: rgba(45, 91, 255, 0.08); }
+/* Diagonal wave flip on series switch */
+.cct-root.cct-flip .cct-cells .cct-cell {
+  animation: cct-wave 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: inherit;
+}
+@keyframes cct-wave {
+  0% { transform: translateY(0); opacity: 1; }
+  40% { transform: translateY(-9px) skewX(-5deg); opacity: 0.45; }
+  100% { transform: translateY(0) skewX(0); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cct-cell, .cct-tab-indicator { transition: none; }
+  .cct-root.cct-flip .cct-cells .cct-cell { animation: none; }
 }
 
 .hbar-list { display: flex; flex-direction: column; gap: 14px; padding: 6px 0; }

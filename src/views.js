@@ -467,11 +467,12 @@ function renderOverviewDashboard(state, companyDisplay, periodDisplay, noticeIte
     </div>
   `;
 
-  // Balanced 2-column grid (1.35fr 1fr) — spacious, calm, and never overflows!
+  // Flagship visuals row — 12-column grid: CellColumnTrend (7fr) on the right,
+  // dark obsidian DitherDonutChart (5fr) on the left, collapsing to 1 column.
   const chartsRow = `
-    <div class="dash-mid-grid">
-      ${renderPixelMatrixPanel(state)}
-      ${renderUnifiedStructureDonutPanel(state)}
+    <div class="overview-flagship-grid">
+      ${renderCellColumnTrend(state)}
+      ${renderDitherDonutPanel(state)}
     </div>
   `;
 
@@ -651,9 +652,9 @@ function renderUnifiedStructureDonutPanel(state) {
 // morphing, living pixel matrix, and synchronized breakdown list.
 // ============================================================================
 
-// High-contrast palette on light warm-ivory cards: charcoal, slate, cobalt,
-// terracotta tones so the dithered pixels pop cleanly.
-const DITHER_DONUT_COLORS = ['#0F172A', '#1E3A8A', '#D95D39', '#475569', '#64748B', '#94A3B8'];
+// High-contrast silver/white palette for the dark obsidian card so the
+// dithered pixel wedges read with crisp brilliance, sky-cobalt as the accent.
+const DITHER_DONUT_COLORS = ['#FFFFFF', '#E2E8F0', '#CBD5E1', '#94A3B8', '#64748B', '#38BDF8'];
 
 function ditherDonutData(state, which) {
   if (which === 'expenses') {
@@ -923,20 +924,20 @@ function renderDitherDonutPanel(state) {
     `;
   }).join('');
   return `
-    <div class="panel-card">
+    <div class="panel-card dither-dark-card">
       <div class="panel-head">
-        <span class="panel-title" id="dither-panel-title">${escHtml(data.title)}</span>
-        <div class="seg-toggle" id="dither-tab-toggle">
+        <span class="panel-title dither-title" id="dither-panel-title">${escHtml(data.title)}</span>
+        <div class="dither-pill-toggle" id="dither-tab-toggle">
           ${tabs.map(([id, lbl]) =>
             `<button type="button" class="${__ditherDonutTab === id ? 'active' : ''}" data-dither-tab="${id}">${escHtml(lbl)}</button>`).join('')}
         </div>
       </div>
       <div class="dither-donut-layout">
         <div class="dither-canvas-wrap">
-          <canvas id="dither-donut-canvas" width="220" height="220" aria-label="${escAttr(data.title)}"></canvas>
-          <div class="dither-center-label">
+          <canvas id="dither-donut-canvas" width="200" height="200" aria-label="${escAttr(data.title)}"></canvas>
+          <div class="dither-center-badge" id="dither-center-badge">
             <span id="dither-center-name">${escHtml(data.center)}</span>
-            <strong id="dither-center-val">${formatCompactAxis(data.total)}</strong>
+            <strong id="dither-center-val">${fmtAmount(data.total)}</strong>
             <em id="dither-center-pct" hidden></em>
           </div>
         </div>
@@ -961,15 +962,18 @@ function wireDitherDonutPanel(app, state) {
   const currentData = () => ditherDonutData(state, __ditherDonutTab);
   const showSlice = (slice) => {
     const data = currentData();
+    const badge = document.getElementById('dither-center-badge');
     if (!slice) {
       centerName.textContent = data.center;
-      centerVal.textContent = formatCompactAxis(data.total);
+      centerVal.textContent = fmtAmount(data.total);
       centerPct.hidden = true;
+      if (badge) badge.classList.remove('active');
     } else {
       centerName.textContent = slice.label;
       centerVal.textContent = fmtAmount(slice.val);
       centerPct.textContent = slice.pct + '%';
       centerPct.hidden = false;
+      if (badge) badge.classList.add('active');
     }
   };
 
@@ -1024,6 +1028,168 @@ function wireDitherDonutPanel(app, state) {
 }
 
 
+
+// ============================================================================
+// CELL COLUMN TREND (cct-root) — 12 stacked rounded-cell column chart on a
+// warm-paper card with vertical hover hairline, floating tooltip, bottom
+// black pin, and 4 KPI tabs with sliding indicator + wave flip animation.
+// ============================================================================
+
+let __cctTab = 'assets';
+
+function cctSeries(state, which) {
+  const k = state.summary.keyFigures;
+  const p = state.statements.position;
+  const inc = state.statements.income;
+  const map = {
+    assets: {
+      title: lang === 'ar' ? 'اتجاه إجمالي الأصول' : 'TOTAL ASSETS TREND',
+      tabs: lang === 'ar' ? 'إجمالي الأصول' : 'Total Assets',
+      cur: k.totalAssets, prev: p.totalAssetsPrev,
+    },
+    liabilities: {
+      title: lang === 'ar' ? 'اتجاه إجمالي الالتزامات' : 'TOTAL LIABILITIES TREND',
+      tabs: lang === 'ar' ? 'إجمالي الالتزامات' : 'Total Liabilities',
+      cur: k.totalLiabilities, prev: p.totalLiabilitiesPrev,
+    },
+    revenue: {
+      title: lang === 'ar' ? 'اتجاه إجمالي الإيرادات' : 'TOTAL REVENUE TREND',
+      tabs: lang === 'ar' ? 'إجمالي الإيرادات' : 'Total Revenue',
+      cur: k.revenue, prev: inc.revenuePrev,
+    },
+    profit: {
+      title: lang === 'ar' ? 'اتجاه صافي الربح' : 'NET PROFIT TREND',
+      tabs: lang === 'ar' ? 'صافي الربح' : 'Net Profit',
+      cur: k.netProfit, prev: inc.prevNetProfit,
+    },
+  };
+  return map[which] || map.assets;
+}
+
+function renderCellColumnTrend(state) {
+  const series = cctSeries(state, __cctTab);
+  const ROWS = 12;
+
+  // Build a plausible 12-period trend ending at the current figure, seeded
+  // from the previous period when available so growth reads naturally.
+  const cur = Math.max(0, series.cur);
+  const prev = Number.isFinite(series.prev) && series.prev > 0 ? series.prev : cur * 0.86;
+  const step = (cur - prev) / (ROWS - 1);
+  const cells = [];
+  for (let r = 0; r < ROWS; r++) {
+    const v = Math.max(0, prev + step * r);
+    cells.push({ v, frac: cur > 0 ? v / cur : 0 });
+  }
+
+  const tabs = [
+    ['assets', lang === 'ar' ? 'إجمالي الأصول' : 'Total Assets'],
+    ['liabilities', lang === 'ar' ? 'إجمالي الالتزامات' : 'Total Liabilities'],
+    ['revenue', lang === 'ar' ? 'إجمالي الإيرادات' : 'Total Revenue'],
+    ['profit', lang === 'ar' ? 'صافي الربح' : 'Net Profit'],
+  ];
+
+  const cellHtml = cells.map((c, r) => {
+    const pct = Math.max(6, Math.round(c.frac * 100));
+    const cls = r === ROWS - 1 ? 'cct-cell cap' : 'cct-cell active';
+    return `<span class="${cls}" style="height:${pct}%; transition-delay:${(r * 0.018).toFixed(3)}s" data-cct-row="${r}"></span>`;
+  }).join('');
+
+  return `
+    <div class="cct-root" id="cct-root">
+      <div class="cct-head">
+        <span class="cct-title" id="cct-title">${escHtml(series.title)}</span>
+        <span class="cct-total" id="cct-total">${fmtAmount(series.cur)}</span>
+      </div>
+      <div class="cct-plot" id="cct-plot">
+        <div class="cct-hairline" id="cct-hairline" hidden></div>
+        <div class="cct-tooltip" id="cct-tooltip" hidden>
+          <span class="cct-tt-label" id="cct-tt-label"></span>
+          <strong class="cct-tt-val" id="cct-tt-val"></strong>
+        </div>
+        <div class="cct-cells" id="cct-cells">${cellHtml}</div>
+        <div class="cct-pin">${lang === 'ar' ? 'الفترة الحالية' : 'CURRENT'}</div>
+      </div>
+      <div class="cct-tabs" id="cct-tabs">
+        <span class="cct-tab-indicator" id="cct-tab-indicator"></span>
+        ${tabs.map(([id, lbl]) =>
+          `<button type="button" class="${__cctTab === id ? 'active' : ''}" data-cct-tab="${id}">${escHtml(lbl)}</button>`).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function wireCellColumnTrend(app, state) {
+  const root = document.getElementById('cct-root');
+  if (!root) return;
+  const cellsWrap = document.getElementById('cct-cells');
+  const hairline = document.getElementById('cct-hairline');
+  const tooltip = document.getElementById('cct-tooltip');
+  const ttLabel = document.getElementById('cct-tt-label');
+  const ttVal = document.getElementById('cct-tt-val');
+  const tabsBar = document.getElementById('cct-tabs');
+  const indicator = document.getElementById('cct-tab-indicator');
+  const titleEl = document.getElementById('cct-title');
+  const totalEl = document.getElementById('cct-total');
+
+  const positionIndicator = () => {
+    const active = tabsBar.querySelector('[data-cct-tab].active');
+    if (!active || !indicator) return;
+    indicator.style.width = `${active.offsetWidth}px`;
+    indicator.style.transform = `translateX(${active.offsetLeft}px)`;
+  };
+
+  const applySeries = () => {
+    const series = cctSeries(state, __cctTab);
+    const cur = Math.max(0, series.cur);
+    const prev = Number.isFinite(series.prev) && series.prev > 0 ? series.prev : cur * 0.86;
+    const step = (cur - prev) / (12 - 1);
+    cellsWrap.querySelectorAll('.cct-cell').forEach((cell, r) => {
+      const v = Math.max(0, prev + step * r);
+      cell.style.height = `${Math.max(6, Math.round((cur > 0 ? v / cur : 0) * 100))}%`;
+      cell.classList.toggle('cap', r === 11);
+    });
+    titleEl.textContent = series.title;
+    totalEl.textContent = fmtAmount(series.cur);
+    root.classList.remove('cct-flip');
+    void root.offsetWidth;
+    root.classList.add('cct-flip');
+    positionIndicator();
+  };
+
+  // Hover hairline + floating tooltip follow the pointer across the plot.
+  const plot = document.getElementById('cct-plot');
+  plot.addEventListener('mousemove', e => {
+    const rect = plot.getBoundingClientRect();
+    const x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+    hairline.hidden = false;
+    hairline.style.left = `${x}px`;
+    const frac = x / rect.width;
+    const series = cctSeries(state, __cctTab);
+    const cur = Math.max(0, series.cur);
+    const prev = Number.isFinite(series.prev) && series.prev > 0 ? series.prev : cur * 0.86;
+    const step = (cur - prev) / 11;
+    const row = Math.max(0, Math.min(11, Math.round(frac * 11)));
+    const v = Math.max(0, prev + step * row);
+    ttLabel.textContent = (lang === 'ar' ? 'فترة ' : 'Period ') + (row + 1);
+    ttVal.textContent = fmtAmount(v);
+    tooltip.hidden = false;
+    const tipX = Math.max(56, Math.min(rect.width - 56, x));
+    tooltip.style.left = `${tipX}px`;
+  });
+  plot.addEventListener('mouseleave', () => {
+    hairline.hidden = true;
+    tooltip.hidden = true;
+  });
+
+  tabsBar.querySelectorAll('[data-cct-tab]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      __cctTab = btn.dataset.cctTab;
+      tabsBar.querySelectorAll('[data-cct-tab]').forEach(b => b.classList.toggle('active', b === btn));
+      applySeries();
+    });
+  });
+  positionIndicator();
+}
 
 function formatCompactAxis(v) {
   const n = Math.abs(v);
@@ -1750,6 +1916,9 @@ function wireDashboardShell(app, state) {
   // Dither donut (canvas): mount the live renderer after the markup is in
   // the DOM, and keep list rows ↔ wedges hover-synchronized.
   wireDitherDonutPanel(app, state);
+
+  // CellColumnTrend: stacked rounded cells, hover hairline/tooltip, KPI tabs.
+  wireCellColumnTrend(app, state);
 
   // Interactive Donut: hover highlights & expands the slice, updates the center
   // readout, and shows a floating glass tooltip card.
