@@ -614,42 +614,92 @@ body.is-dashboard .topbar { position: fixed; width: 1px; height: 1px; overflow: 
 .stmt-table tr.check-ok td { color: var(--green); font-weight: 500; }
 .stmt-table tr.check-fail td { color: var(--red); font-weight: 700; background: var(--red-bg); }
 
-/* ---- Budget vs. Actual (الموازنة التقديرية) — source badge, empty state, entry form ---- */
+/* ---- Standalone Budget tab (الموازنة التقديرية) — executive Change-vs-Budget dashboard ---- */
 .budget-source-badge { display: inline-flex; align-items: center; gap: 8px; border-radius: 999px; padding: 5px 14px; font-size: 0.78rem; font-weight: 600; }
 .budget-source-badge.excel { background: #e8eefb; color: var(--cobalt); border: 1px solid #c3d0f0; }
 .budget-source-badge.manual { background: #fdeee8; color: var(--terra); border: 1px solid #f3cdbf; }
 .budget-source-badge svg { width: 14px; height: 14px; }
 .budget-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
-.budget-compare-card { overflow-x: auto; }
 .budget-compare-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 14px; flex-wrap: wrap; }
 .budget-form-title { font-size: 1rem; font-weight: 700; color: var(--obsidian); }
 .budget-target-cell { color: var(--cobalt); font-weight: 600; }
 .budget-change-cell { color: var(--terra); font-weight: 600; }
-.budget-status-badge.na { background: var(--surface-recessed); color: var(--muted); }
-.budget-status-badge.na::before { opacity: 0.4; }
 .budget-empty-card { background: var(--surface-recessed); border: 1.5px dashed var(--line-strong); border-radius: 20px; padding: 56px 28px; text-align: center; margin: 24px 0; display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .budget-empty-icon { color: var(--muted); opacity: 0.75; }
 .budget-empty-icon svg { width: 44px; height: 44px; }
 .budget-empty-card h3 { margin: 0; font-size: 1.1rem; font-weight: 700; color: var(--obsidian); }
 .budget-empty-card .muted-note { max-width: 520px; margin: 0 auto; line-height: 1.7; }
-.budget-entry-card { overflow-x: auto; }
-.budget-target-input { width: 130px; border: 1px solid var(--line-strong); border-radius: 8px; padding: 6px 10px; font-family: var(--font-mono); direction: ltr; text-align: end; background: var(--surface-recessed); color: var(--obsidian); }
-.budget-target-input:focus { outline: 2px solid var(--cobalt); outline-offset: -1px; background: var(--surface); border-color: var(--cobalt); }
-.budget-table td:has(.budget-target-input) { direction: ltr; text-align: end; }
 
-/* ---- Standalone Budget tab — KPI strip, change-vs-target bars, saved toast ---- */
-.budget-kpi-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 18px; }
-@media (max-width: 900px) { .budget-kpi-strip { grid-template-columns: 1fr; } }
-.budget-kpi { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 16px 20px; display: flex; flex-direction: column; gap: 4px; }
-.budget-kpi-label { font-size: 0.78rem; font-weight: 600; color: var(--muted); }
-.budget-kpi-value { font-family: var(--font-mono); font-size: 1.6rem; font-weight: 600; color: var(--obsidian); }
-.budget-kpi-sub { font-size: 0.76rem; color: var(--muted); }
-.budget-bars { display: flex; flex-direction: column; gap: 4px; min-width: 120px; }
-.budget-bar-track { width: 100%; height: 10px; background: #eff0f4; border-radius: 999px; overflow: hidden; display: flex; padding: 2px; }
-.budget-bar-track.slim { height: 7px; margin-top: -2px; }
-.budget-bar-fill { height: 100%; border-radius: 999px; }
-.budget-bar-fill.change { background: linear-gradient(90deg, #1E293B, #475569); }
-.budget-bar-fill.target { background: linear-gradient(90deg, #94A3B8, #CBD5E1); }
+/* Budget KPI cards: the overview nested-KPI skeleton with a budget meta row
+   carrying the target and the actual change side by side. */
+.budget-nkpi-target { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 14px 10px 14px; font-size: 0.74rem; color: var(--muted); flex-wrap: wrap; }
+.budget-nkpi-target span { white-space: nowrap; }
+.budget-nkpi-target strong { color: var(--ink-soft); font-family: var(--font-mono); font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; }
+.budget-target-num { color: var(--cobalt) !important; }
+
+/* Budget flagship comparison chart (.cct-root warm paper + sand grain). */
+.budget-chart-wrap { align-items: stretch; }
+.budget-chart-plot { position: relative; height: var(--h); display: flex; gap: 2%; align-items: flex-end; padding: 14px 10px 8px 10px; }
+.budget-chart-group { position: relative; flex: 1 1 0; min-width: 0; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; cursor: crosshair; transition: opacity 0.25s; }
+.budget-chart-pair { position: relative; flex: 1; display: flex; gap: 10px; justify-content: center; }
+.budget-chart-col { position: relative; height: 100%; width: 15%; max-width: 46px; display: flex; flex-direction: column; justify-content: flex-end; }
+.budget-chart-bar { width: 100%; border-radius: 7px 7px 3px 3px; animation: budgetBarGrow 0.7s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.budget-chart-bar.change { background: #163E9A; box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.18); }
+.budget-chart-bar.target { background: #DE5C3A; box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.16); }
+@keyframes budgetBarGrow { from { transform: scaleY(0.02); transform-origin: bottom; opacity: 0.2; } to { transform: scaleY(1); transform-origin: bottom; opacity: 1; } }
+.budget-hot .budget-chart-group { opacity: 0.45; }
+.budget-hot .budget-chart-group.budget-act { opacity: 1; }
+.budget-chart-act .budget-chart-bar.change { box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.18), 0 0 0 2px rgba(22, 62, 154, 0.35); }
+.budget-chart-act .budget-chart-bar.target { box-shadow: inset 0 -3px 0 rgba(0, 0, 0, 0.16), 0 0 0 2px rgba(222, 92, 58, 0.4); }
+.budget-chart-xlbls { display: flex; height: 100%; align-items: center; gap: 4px; padding: 0 6px; }
+.budget-chart-xlbls span { flex: 1 1 0; min-width: 0; text-align: center; font-size: 0.7rem; color: rgba(20, 22, 28, 0.5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.budget-flagship .cct-x { height: 34px; }
+.budget-flagship .cct-y { height: auto; }
+
+/* Section 3 — compact numbers-only table: generous cells, no prose. */
+.budget-table-card { margin-bottom: 20px; }
+.budget-compact-table th, .budget-compact-table td { padding: 12px 14px; white-space: nowrap; }
+.budget-compact-table td.line-name { white-space: normal; min-width: 170px; max-width: 320px; }
+.budget-diff-ok { color: var(--green); font-weight: 600; }
+.budget-diff-bad { color: var(--red); font-weight: 600; }
+
+/* Section 4 — separate diagnostic & solutions card grid. */
+.budget-diag-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; margin-bottom: 20px; }
+@media (max-width: 980px) { .budget-diag-grid { grid-template-columns: 1fr; } }
+.budget-diag-card { --diag-accent: #0f8a5a; position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 20px 22px 18px; overflow: hidden; box-shadow: 0 1px 3px rgba(20, 22, 28, 0.03); }
+.budget-diag-card.bad { --diag-accent: #d1432f; }
+.budget-diag-card::before { content: ''; position: absolute; inset-inline-start: 0; top: 0; bottom: 0; width: 4px; background: var(--diag-accent); border-radius: 0 4px 4px 0; }
+[dir="ltr"] .budget-diag-card::before { border-radius: 0 4px 4px 0; }
+.budget-diag-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.budget-diag-title { margin: 0; font-size: 1rem; font-weight: 700; color: var(--obsidian); }
+.budget-diag-nums { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; padding: 10px 14px; background: var(--surface-recessed); border-radius: 12px; margin-bottom: 16px; }
+.budget-diag-nums > span { display: flex; flex-direction: column; gap: 3px; }
+.budget-diag-nums em { font-style: normal; font-size: 0.72rem; font-weight: 600; color: var(--muted); }
+.budget-diag-nums strong { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 0.92rem; font-weight: 700; color: var(--ink-soft); direction: ltr; unicode-bidi: isolate; }
+.budget-diag-nums span.bad em, .budget-diag-nums span.bad strong { color: var(--red); }
+.budget-diag-block { border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; }
+.budget-diag-block:last-child { margin-bottom: 0; }
+.budget-diag-block.problem { background: var(--surface-recessed); border: 1px solid var(--line); }
+.budget-diag-block.solution { background: var(--green-bg); border: 1px solid #d3f0dd; }
+.budget-diag-card.bad .budget-diag-block.solution { background: #fdf1ee; border-color: #f6d5cb; }
+.budget-diag-block-label { display: block; font-size: 0.74rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+[dir="rtl"] .budget-diag-block-label { letter-spacing: 0; font-size: 0.8rem; }
+.budget-diag-card:not(.bad) .budget-diag-block.solution .budget-diag-block-label { color: #15803d; }
+.budget-diag-card.bad .budget-diag-block.solution .budget-diag-block-label { color: #b91c1c; }
+.budget-diag-block p { margin: 0; font-size: 0.88rem; line-height: 1.75; color: var(--ink-soft); }
+
+/* Budget entry/edit form: name + change badge + numeric target input. */
+.budget-entry-card { overflow: visible; }
+.budget-entry-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+@media (max-width: 900px) { .budget-entry-list { grid-template-columns: 1fr; } }
+.budget-entry-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; background: var(--surface-recessed); border: 1px solid var(--line); border-radius: 14px; padding: 13px 16px; }
+.budget-entry-name { font-size: 0.88rem; font-weight: 700; color: var(--obsidian); min-width: 150px; }
+.budget-entry-change { font-size: 0.76rem; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
+.budget-entry-change strong { font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--terra); direction: ltr; unicode-bidi: isolate; }
+.budget-target-input { width: 150px; border: 1px solid var(--line-strong); border-radius: 9px; padding: 8px 12px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; direction: ltr; text-align: end; background: var(--surface); color: var(--obsidian); }
+.budget-target-input:focus { outline: 2px solid var(--cobalt); outline-offset: -1px; background: var(--surface); border-color: var(--cobalt); }
+
+/* Saved-budget toast. */
 .budget-toast { display: inline-flex; align-items: center; gap: 10px; background: var(--green-bg); border: 1px solid #bbf7d0; color: var(--green); border-radius: 12px; padding: 10px 16px; margin-bottom: 14px; font-size: 0.88rem; font-weight: 600; transition: opacity 0.45s ease; }
 .budget-toast.error { background: var(--red-bg); border-color: #fecaca; color: var(--red); }
 .budget-toast.fade { opacity: 0; }

@@ -1957,6 +1957,7 @@ function wireDashboardShell(app, state) {
   wireCellColumnTrend(app, state);
   wireDottedWaveChart(app, state, 'charts-wave');
   wireDottedWaveChart(app, state, 'cmp-wave');
+  wireBudgetFlagshipChart(state, budgetComparisonRows(state));
 
   const barTip = document.getElementById('bar-chart-tip');
   if (barTip) {
@@ -2437,57 +2438,82 @@ function renderComparisonView(state, kind) {
 
 // ============================================================================
 // STANDALONE BUDGET TAB (الموازنة التقديرية) — التغير vs الموازنة
-// Compares each statement line's Change (Actual − Previous / period change)
-// against its Budget Target, with difference, %, status badge, cause and
-// recommended action. Includes the target entry form and a working save.
+// Executive 4-section dashboard comparing each budgetable line's period Change
+// (Actual − Previous) against its entered Budget Target. Only the seven fixed
+// budgetable lines participate, and ONLY lines with a non-empty, non-zero
+// entered target are displayed — no Current/Previous columns anywhere, just
+// التغير الفعلي alongside الموازنة التقديرية. Sections: (1) KPI strip,
+// (2) flagship visual comparison chart, (3) compact numbers-only table,
+// (4) separate diagnostic & solutions cards grid.
 // ============================================================================
 
 let __budgetEditMode = false;
 let __budgetSavedAt = 0;
 
-// One comparison row per statement line that has either a period change or a
-// budget target. prev is the previous-period actual (0 when unavailable).
+// The seven budgetable lines. incomeKey maps to the income-statement line
+// (except netProfit which is computed). upIsGood marks revenue/profit lines
+// where a Change reaching or beating the target is favorable; cost and
+// expense lines invert the direction.
+const BUDGET_LINES = [
+  { key: 'revenue', incomeKey: 'revenue', upIsGood: true,
+    ar: 'الإيرادات', en: 'Revenue' },
+  { key: 'purchases', incomeKey: 'purchases', upIsGood: false,
+    ar: 'تكلفة النشاط والمشتريات', en: 'Cost of activity and purchases' },
+  { key: 'opExpenses', incomeKey: 'op_exp', upIsGood: false,
+    ar: 'مصاريف التشغيل', en: 'Operating expenses' },
+  { key: 'adminExpenses', incomeKey: 'admin_exp', upIsGood: false,
+    ar: 'المصاريف الإدارية والعمومية', en: 'Administrative and general expenses' },
+  { key: 'advertising', incomeKey: 'advertising', upIsGood: false,
+    ar: 'مصاريف الدعاية والإعلان', en: 'Advertising and publicity expenses' },
+  { key: 'financing', incomeKey: 'financing', upIsGood: false,
+    ar: 'مصاريف التمويل', en: 'Financing expenses' },
+  { key: 'netProfit', incomeKey: null, upIsGood: true,
+    ar: 'صافي الربح', en: 'Net profit' },
+];
+
+// Returns the line's actual and previous figures from the income statement.
+function budgetLineFigures(state, def) {
+  const inc = state.statements.income;
+  if (def.key === 'netProfit') {
+    return { actual: inc.netProfit, prev: inc.prevNetProfit };
+  }
+  const l = inc.lines.find(x => x.key === def.incomeKey);
+  if (l) return { actual: l.cur, prev: l.prev ?? 0 };
+  // Line absent from this TB: fall back on the aggregated income fields.
+  const fieldMap = {
+    purchases: inc.purchases, opExpenses: inc.opExpenses, adminExpenses: inc.adminExpenses,
+    advertising: inc.advertising, financing: inc.financing,
+  };
+  const cur = fieldMap[def.key] ?? 0;
+  const prevMap = {
+    purchases: inc.prev?.purchases, opExpenses: inc.prev?.opExpenses, adminExpenses: inc.prev?.adminExpenses,
+    advertising: inc.prev?.advertising, financing: inc.prev?.financing,
+  };
+  return { actual: cur, prev: prevMap[def.key] ?? 0 };
+}
+
+// A target counts as "entered" only when non-null, non-empty, finite and
+// non-zero. Everything else is treated as no budget for that line.
+function budgetTargetEntered(target) {
+  if (target === null || target === undefined || target === '') return false;
+  const n = Number(target);
+  return Number.isFinite(n) && n !== 0;
+}
+
+// One comparison row per budgetable line WITH an entered target (the raw
+// target is kept so the entry form can echo it back unchanged).
 function budgetComparisonRows(state) {
   const targets = state.budgetTargets || {};
   const rows = [];
-  const seen = new Set();
-
-  const pushRow = (name, key, actual, prev) => {
-    const target = Object.prototype.hasOwnProperty.call(targets, key) ? targets[key] : null;
-    const change = actual - prev;
-    if (target === null && Math.abs(change) < 0.01 && Math.abs(actual) < 0.01) return;
-    rows.push({ name, key, actual, prev, change, target });
-  };
-
-  const inc = state.statements.income;
-  const revKeys = ['revenue', 'rent_rev', 'other_rev'];
-  for (const l of inc.lines) {
-    if (revKeys.includes(l.key)) pushRow(stmtLineName(l), l.key, l.cur, l.prev ?? 0);
+  for (const def of BUDGET_LINES) {
+    const raw = Object.prototype.hasOwnProperty.call(targets, def.key) ? targets[def.key] : null;
+    if (!budgetTargetEntered(raw)) continue;
+    const { actual, prev } = budgetLineFigures(state, def);
+    rows.push({
+      key: def.key, name: lang === 'ar' ? def.ar : def.en,
+      upIsGood: def.upIsGood, change: actual - prev, target: Number(raw),
+    });
   }
-  pushRow(lang === 'ar' ? 'إجمالي الإيرادات' : 'Total revenue', '__total_revenue', inc.revenue, inc.revenuePrev);
-  const useKeys = ['purchases', 'op_exp', 'admin_exp', 'advertising', 'financing'];
-  for (const l of inc.lines) {
-    if (useKeys.includes(l.key)) pushRow(stmtLineName(l), l.key, l.cur, l.prev ?? 0);
-  }
-  pushRow(lang === 'ar' ? 'مجمل الربح' : 'Gross profit', '__gross_profit', inc.grossProfit, inc.prevGrossProfit);
-  pushRow(lang === 'ar' ? 'صافي ربح الفترة' : 'Net profit for the period', '__net_profit', inc.netProfit, inc.prevNetProfit);
-
-  const p = state.statements.position;
-  for (const l of p.lines) {
-    if (seen.has(l.key)) continue;
-    seen.add(l.key);
-    pushRow(stmtLineName(l), l.key, l.cur, l.prev ?? 0);
-  }
-  const sectionTotals = [
-    [lang === 'ar' ? 'إجمالي الأصول المتداولة' : 'Total current assets', '__total_ca', p.sections.currentAssets.current, p.sections.currentAssets.previous],
-    [lang === 'ar' ? 'إجمالي الأصول غير المتداولة' : 'Total non-current assets', '__total_nca', p.sections.nonCurrentAssets.current, p.sections.nonCurrentAssets.previous],
-    [lang === 'ar' ? 'إجمالي الأصول' : 'Total assets', '__total_assets', p.totalAssets, p.totalAssetsPrev],
-    [lang === 'ar' ? 'إجمالي الالتزامات المتداولة' : 'Total current liabilities', '__total_cl', p.sections.currentLiabilities.current, p.sections.currentLiabilities.previous],
-    [lang === 'ar' ? 'إجمالي الالتزامات غير المتداولة' : 'Total non-current liabilities', '__total_ncl', p.sections.nonCurrentLiabilities.current, p.sections.nonCurrentLiabilities.previous],
-    [lang === 'ar' ? 'إجمالي حقوق الملكية' : 'Total equity', '__total_equity', p.sections.equity.current, p.sections.equity.previous],
-  ];
-  for (const [name, key, val, prevVal] of sectionTotals) pushRow(name, key, val, prevVal);
-
   return rows;
 }
 
@@ -2498,110 +2524,34 @@ function bNum(v) {
   return new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 }).format(Math.abs(v || 0));
 }
 
-// Line-kind classification drives both the favorable direction of a variance
-// and the commentary angle.
-function budgetLineKind(key) {
-  if (['revenue', 'rent_rev', 'other_rev', '__total_revenue'].includes(key)) return 'revenue';
-  if (['__gross_profit', '__net_profit'].includes(key)) return 'profit';
-  if (['purchases', 'op_exp'].includes(key)) return 'directCost';
-  if (['admin_exp', 'advertising', 'financing'].includes(key)) return 'expense';
-  return 'balance';
-}
-
-// Balance-sheet commentary: one executive action per line key (like YoY).
-const BUDGET_BAL_SOLUTIONS = {
-  banks: {
-    ar: 'مواءمة الجدولة النقدية مع الخطة ومراجعة أوضاع الحسابات البنكية والسحب على المكشوف أسبوعياً.',
-    en: 'Align the cash schedule with the plan and review bank positions and overdraft usage weekly.',
-  },
-  receivables: {
-    ar: 'تفعيل تقرير أعمار الديون وخطط تحصيل على أكبر العملاء لإعادة الرصيد إلى مستوى الموازنة.',
-    en: 'Run the receivables aging report and collection plans on the largest customers to bring the balance back to budget.',
-  },
-  wip: {
-    ar: 'تسريع الفوترة على مراحل الإنجاز وتحديث نسب الإتمام لتحرير الفارق عن الموازنة.',
-    en: 'Accelerate milestone billing and refresh completion percentages to release the gap against budget.',
-  },
-  fixed_assets: {
-    ar: 'ضبط الإضافات الرأسمالية على الموازنة المعتمدة وتوثيق أي تجاوز بموافقات رسمية.',
-    en: 'Cap capital additions to the approved budget and document any overrun with formal approvals.',
-  },
-  inv_re: {
-    ar: 'التحقق من التقييم العادل للاستثمارات العقارية ومواءمة الانحراف مع خطة الاستثمار.',
-    en: 'Verify the fair valuation of investment properties and reconcile the variance with the investment plan.',
-  },
-  inv_funds: {
-    ar: 'مراجعة توقيت توظيف أو تصريف الاستثمارات مقابل الخطة وتوثيق أثره في النتائج.',
-    en: 'Review the timing of fund placements or disposals against the plan and record the result.',
-  },
-  related_dr: {
-    ar: 'توثيق أسباب تجاوز الأطراف ذات العلاقة للموازنة وتسوية الأرصدة بمحاضر.',
-    en: 'Document why related-party balances exceeded budget and settle them with signed minutes.',
-  },
-  suppliers: {
-    ar: 'مراجعة جدول السداد مع الموردين الرئيسيين لمواءمة الرصيد مع الموازنة.',
-    en: 'Review the repayment schedule with key suppliers to reconcile the balance with budget.',
-  },
-  overdraft: {
-    ar: 'خطة سداد السحب على المكشوف بالتنسيق مع البنك ضمن حد الموازنة.',
-    en: 'Plan overdraft repayment with the bank within the budgeted limit.',
-  },
-  related_cr: {
-    ar: 'تسوية حسابات الأطراف ذات العلاقة الدائنة وتوثيقها بمحاضر.',
-    en: 'Settle credit related-party balances and document them with signed minutes.',
-  },
-  loans_lt: {
-    ar: 'مراجعة جدول سداد القروض وإعادة تقييم الحاجة لأي سحب فوق الموازنة.',
-    en: 'Review the loan repayment schedule and reassess the need for draws above budget.',
-  },
-  emp_prov: {
-    ar: 'التحقق من مخصص نهاية الخدمة مقابل الموازنة وتحديث الافتراضات الاكتوارية.',
-    en: 'Verify the end-of-service provision against budget and refresh the actuarial assumptions.',
-  },
-  inv_loss: {
-    ar: 'التحقق من كفاية مخصص الاستثمارات مقابل الخطة والالتزام بسياسة المخصص.',
-    en: 'Verify the investment provision adequacy against plan and follow the provisioning policy.',
-  },
-  default: {
-    ar: 'مراجعة حركة البند ومقارنتها بخطة الموازنة وتفسير الانحراف قبل إعداد موازنة الفترة القادمة.',
-    en: 'Review the line movement against the budget plan and explain the variance before next period’s budget.',
-  },
-};
-
-// Semantic status: whether the period Change is over/under the Budget Target,
-// with meaning per line direction. Revenue and profit lines: a change that
-// reaches or beats the target is favorable. Direct costs, expenses and
-// balance-sheet lines: the reverse. Variance thresholds keep borderline
-// results neutral; material deviations (≥15%) escalate to fail.
-function budgetStatus(row) {
-  if (row.target === null) return null;
-  const diff = row.change - row.target; // التغير − الموازنة
-  const pct = row.target !== 0 ? diff / Math.abs(row.target) : null;
-  const kind = budgetLineKind(row.key);
-  const upIsGood = kind === 'revenue' || kind === 'profit';
-  const favorable = upIsGood ? diff >= 0 : diff <= 0;
-  const tolerance = 0.02;
-  if (pct !== null && Math.abs(pct) <= tolerance) {
-    return { key: 'on', cls: 'pass', kind, favorable: true, severe: false, diff, pct,
-      ar: 'مطابق للموازنة', en: 'On budget' };
-  }
+// Semantic status for one budgeted row: diff = التغير − الموازنة, with the
+// favorable direction per line kind. Borderline variances (±2%) count as
+// on-budget; material deviations (≥15%) escalate the severity.
+function budgetStatus(r) {
+  const diff = r.change - r.target; // التغير − الموازنة
+  const pct = r.target !== 0 ? diff / Math.abs(r.target) : null;
+  const favorable = r.upIsGood ? diff >= 0 : diff <= 0;
+  const onBudget = pct !== null && Math.abs(pct) <= 0.02;
   const severe = pct !== null && Math.abs(pct) >= 0.15;
+  if (onBudget) {
+    return { key: 'on', cls: 'pass', favorable: true, severe: false, diff, pct,
+      ar: 'ضمن الموازنة', en: 'On budget' };
+  }
   if (favorable) {
-    return { key: 'fav', cls: 'pass', kind, favorable: true, severe, diff, pct,
-      ar: 'محقق / فائض', en: 'Achieved / Surplus' };
+    return { key: 'fav', cls: 'pass', favorable: true, severe, diff, pct,
+      ar: 'محقق', en: 'Achieved' };
   }
   return {
-    key: upIsGood ? 'below' : 'over', cls: severe ? 'fail' : 'warn',
-    kind, favorable: false, severe, diff, pct,
-    ar: upIsGood ? 'أقل من الموازنة' : 'تجاوز الموازنة',
-    en: upIsGood ? 'Below budget' : 'Over budget',
+    key: r.upIsGood ? 'below' : 'over', cls: severe ? 'fail' : 'warn',
+    favorable: false, severe, diff, pct,
+    ar: r.upIsGood ? 'أقل من المستهدف' : 'تجاوز الموازنة',
+    en: r.upIsGood ? 'Below target' : 'Over budget',
   };
 }
 
-// Builds { issue, solution } for one comparison row in the active language.
-// Every row compares the line's period Change (Actual − Previous) against its
-// Budget Target. The narrative embeds live statement figures so each sentence
-// ties back to the ledger, in the same analytical style as the ratios/YoY views.
+// Builds { issue, solution } for one budgeted row in the active language.
+// The narrative embeds live statement figures so each sentence ties back to
+// the ledger, in the same analytical style as the ratios/YoY views.
 function budgetDiagnosis(state, r, st) {
   const isAr = lang === 'ar';
   const M = v => bNum(v) + (isAr ? ' ريال' : '');
@@ -2618,21 +2568,21 @@ function budgetDiagnosis(state, r, st) {
   if (st.key === 'on') {
     return {
       issue: isAr
-        ? `تغير البند مطابق للموازنة: التغير ${C} مقابل الموازنة ${B} بفارق ${V} (${pctStr}) — التغير الفعلي للفترة محقق كما خطط له، والبند يُدار وفق الخطة المعتمدة.`
-        : `The line is on budget: change of ${C} against budget ${B}, a gap of ${V} (${pctStr}) — the period change landed as planned and the line is managed to the approved plan.`,
+        ? `التغير الفعلي للبند مطابق للموازنة: التغير ${C} مقابل الموازنة ${B} بفارق ${V} (${pctStr}) — البند يُدار وفق الخطة المعتمدة.`
+        : `The line is on budget: change of ${C} against budget ${B}, a gap of ${V} (${pctStr}) — the line is managed to the approved plan.`,
       solution: isAr
         ? 'الحفاظ على مستوى الضبط الحالي مع متابعة البند ضمن المراجعة الدورية دون إجراءات تصحيحية.'
         : 'Keep the current level of control and track the line in the periodic review with no corrective action.',
     };
   }
 
-  // ---- revenue lines ----
-  if (st.kind === 'revenue') {
+  // ---- revenue ----
+  if (r.key === 'revenue') {
     if (st.favorable) {
       return {
         issue: isAr
-          ? `تغير الإيرادات (${C}) تجاوز الموازنة التقديرية (${B}) بفائض ${V} (${pctStr})${severeTxt} — نمو فوق الخطة يعكس نشاطاً أو تحصيلاً أعلى مما افترضه التقدير، ويلزم تفسير مصدره قبل اعتماده اتجاهاً مستمراً.`
-          : `The revenue change (${C}) beat the budget target (${B}) with a surplus of ${V} (${pctStr})${severeTxt} — growth above plan, reflecting activity or collections higher than the estimate assumed; the source should be explained before treating it as a trend.`,
+          ? `التغير الفعلي في الإيرادات (${C}) تجاوز الموازنة التقديرية (${B}) بفائض ${V} (${pctStr})${severeTxt} — نمو فوق الخطة يعكس نشاطاً أو تحصيلاً أعلى مما افترضه التقدير.`
+          : `The actual revenue change (${C}) beat the budget target (${B}) with a surplus of ${V} (${pctStr})${severeTxt} — growth above plan, reflecting activity or collections higher than the estimate assumed.`,
         solution: isAr
           ? 'توثيق مصادر الفائض (كميات/أسعار/توقيت) وتحويله إلى خطة تحصيل نقدي ملزمة، مع إعادة تقدير موازنة الفترة القادمة على أساس واقعي.'
           : 'Document the surplus sources (volume, price, timing), convert it into a committed cash-collection plan, and rebase next period’s budget on realistic assumptions.',
@@ -2642,90 +2592,24 @@ function budgetDiagnosis(state, r, st) {
     const recv = pos.lines.find(l => l.key === 'receivables')?.cur ?? 0;
     return {
       issue: isAr
-        ? `تغير الإيرادات (${C}) دون الموازنة التقديرية (${B}) بفجوة ${V} (${pctStr})${severeTxt} — عجز في تحقيق المستهدف يشير إلى نمو مبيعات أو اعتمادات أقل من المخطط، وأي تأخر في الفوترة والتحصيل يضاعف أثره على التدفق النقدي.`
-        : `The revenue change (${C}) fell short of the budget target (${B}) by ${V} (${pctStr})${severeTxt} — the miss points to sales or billing growth behind plan, and any delay in invoicing and collection compounds the cash-flow impact.`,
+        ? `التغير الفعلي في الإيرادات (${C}) دون الموازنة التقديرية (${B}) بفجوة ${V} (${pctStr})${severeTxt} — عجز في تحقيق المستهدف يشير إلى نمو مبيعات أو اعتمادات أقل من المخطط.`
+        : `The actual revenue change (${C}) fell short of the budget target (${B}) by ${V} (${pctStr})${severeTxt} — the miss points to sales or billing growth behind plan.`,
       solution: isAr
         ? `خطة استرداد ربع سنوية: تسريع فوترة أعمال تحت التنفيذ (${M(wip)}) وتفعيل تحصيل الذمم المدينة (${M(recv)})، مع مراجعة التسعير وقنوات البيع لسد الفجوة (${V}).`
         : `A quarterly recovery plan: accelerate billing of work-in-progress (${M(wip)}) and drive collection of receivables (${M(recv)}), while reviewing pricing and sales channels to close the ${V} gap.`,
     };
   }
 
-  // ---- direct cost lines ----
-  if (st.kind === 'directCost') {
+  // ---- net profit ----
+  if (r.key === 'netProfit') {
     if (st.favorable) {
-      return {
-        issue: isAr
-          ? `التغير في التكلفة (${C}) أقل من الموازنة التقديرية (${B}) بوفر ${V} (${pctStr})${severeTxt} — انضباط في نمو التكلفة يدعم الهامش إن كان ناتجاً عن كفاءة تشغيل لا عن نشاط فعلي أقل من المخطط.`
-          : `The cost change (${C}) came in below the budget target (${B}) by ${V} (${pctStr})${severeTxt} — cost growth discipline that supports the margin if driven by operating efficiency rather than lower-than-planned activity.`,
-        solution: isAr
-          ? 'التحقق أن الوفر ناتج عن كفاءة (تفاوض أسعار/تقليل فاقد) لا عن تأجيل شراء، ثم تثبيته في موازنة الفترة القادمة.'
-          : 'Verify the saving reflects efficiency (price negotiation, less waste) rather than deferred purchasing, then lock it into next period’s budget.',
-      };
-    }
-    const shareAct = inc.revenue > 0 ? Math.abs(r.actual) / inc.revenue : null;
-    const shareTxt = shareAct !== null
-      ? (isAr ? ` البند يستهلك ${fmtPct(shareAct)} من الإيراد الفعلي.` : ` The line consumes ${fmtPct(shareAct)} of actual revenue.`)
-      : '';
-    return {
-      issue: isAr
-        ? `التغير في التكلفة (${C}) تجاوز الموازنة التقديرية (${B}) بزيادة ${V} (${pctStr})${severeTxt} — نمو تكلفة أسرع من الخطة يقتطع الهامش مباشرة.${shareTxt}`
-        : `The cost change (${C}) exceeded the budget target (${B}) by ${V} (${pctStr})${severeTxt} — cost growth faster than plan eats the margin directly.${shareTxt}`,
-      solution: isAr
-        ? `مراجعة عقود الشراء وأسعار الموردين وحجم الفاقد؛ إعادة البند للموازنة تتطلب خفض ${V} أو رفع إيراد مكافئ، مع ربط المشتريات بمستوى النشاط الفعلي.`
-        : `Review purchase contracts, supplier pricing and waste; bringing the line back to budget requires cutting ${V} or an equivalent revenue lift, with purchasing tied to actual activity.`,
-    };
-  }
-
-  // ---- operating / admin / financing expense lines ----
-  if (st.kind === 'expense') {
-    if (st.favorable) {
-      return {
-        issue: isAr
-          ? `التغير في المصروف (${C}) أقل من الموازنة التقديرية (${B}) بوفر ${V} (${pctStr})${severeTxt} — انضباط في نمو الإنفاق يحسّن النتيجة، بشرط ألا يكون تقليصاً لأنشطة أساسية مؤجلة للفترة القادمة.`
-          : `The expense change (${C}) is below the budget target (${B}) by ${V} (${pctStr})${severeTxt} — spending-growth discipline that improves the bottom line, provided it is not core activity deferred to next period.`,
-        solution: isAr
-          ? 'التحقق من عدم تأجيل التزامات دورية (صيانة/تراخيص/حملات)، ثم تثبيت مستوى الإنفاق المنضبط في الموازنة القادمة.'
-          : 'Confirm no recurring obligations (maintenance, licences, campaigns) were deferred, then carry the disciplined spend level into next period’s budget.',
-      };
-    }
-    if (r.key === 'financing') {
-      return {
-        issue: isAr
-          ? `التغير في مصاريف التمويل (${C}) تجاوز الموازنة التقديرية (${B}) بزيادة ${V} (${pctStr})${severeTxt} — نمو كلفة تمويل أعلى من الخطة، غالباً من استخدام السحب على المكشوف أو اقتراض غير مجدول.`
-          : `The financing-cost change (${C}) exceeded the budget target (${B}) by ${V} (${pctStr})${severeTxt} — funding costs growing above plan, typically from overdraft usage or unscheduled borrowing.`,
-        solution: isAr
-          ? `التفاوض على كلفة التمويل وجدولة القروض مع البنك، وتسوية السحب على المكشوف لخفض الفارق (${V}) ولو تدريجياً خلال الفترة.`
-          : `Renegotiate funding costs and reschedule loans with the bank, and clear the overdraft to close the ${V} gap even gradually over the period.`,
-      };
-    }
-    const shareAct = inc.revenue > 0 ? Math.abs(r.actual) / inc.revenue : null;
-    const shareTxt = shareAct !== null
-      ? (isAr ? ` البند يمثل ${fmtPct(shareAct)} من الإيراد الفعلي.` : ` The line represents ${fmtPct(shareAct)} of actual revenue.`)
-      : '';
-    return {
-      issue: isAr
-        ? `التغير في المصروف (${C}) تجاوز الموازنة التقديرية (${B}) بزيادة ${V} (${pctStr})${severeTxt} — نمو إنفاق أعلى من الخطة يضغط على النتيجة مباشرة.${shareTxt}`
-        : `The expense change (${C}) exceeded the budget target (${B}) by ${V} (${pctStr})${severeTxt} — spend growth above plan that presses directly on the bottom line.${shareTxt}`,
-      solution: isAr
-        ? `حصر أكبر بنود المصروف من دفتر الأستاذ ووضع سقف إنفاق شهري؛ الهدف إعادة البند للموازنة بخفض ${V} قبل نهاية الفترة.`
-        : `List the largest expense detail accounts from the ledger and set a monthly spend cap; the goal is to bring the line back to budget by cutting ${V} before period end.`,
-    };
-  }
-
-  // ---- gross / net profit lines ----
-  if (st.kind === 'profit') {
-    const isNet = r.key === '__net_profit';
-    if (st.favorable) {
-      const marginAct = isNet ? inc.netMargin : inc.grossMargin;
-      const marginTxt = marginAct !== null && inc.revenue > 0
-        ? (isAr
-          ? ` الهامش الفعلي ${fmtPct(marginAct)}.`
-          : ` Actual margin ${fmtPct(marginAct)}.`)
+      const marginTxt = inc.netMargin !== null && inc.revenue > 0
+        ? (isAr ? ` الهامش الفعلي ${fmtPct(inc.netMargin)}.` : ` Actual margin ${fmtPct(inc.netMargin)}.`)
         : '';
       return {
         issue: isAr
-          ? `التغير في ${isNet ? 'صافي الربح' : 'مجمل الربح'} (${C}) تجاوز الموازنة التقديرية (${B}) بفائض ${V} (${pctStr})${severeTxt} — تحسّن فوق الخطة.${marginTxt}`
-          : `The ${isNet ? 'net profit' : 'gross profit'} change (${C}) beat the budget target (${B}) with a surplus of ${V} (${pctStr})${severeTxt} — an improvement above plan.${marginTxt}`,
+          ? `التغير الفعلي في صافي الربح (${C}) تجاوز الموازنة التقديرية (${B}) بفائض ${V} (${pctStr})${severeTxt} — تحسّن فوق الخطة.${marginTxt}`
+          : `The actual net-profit change (${C}) beat the budget target (${B}) with a surplus of ${V} (${pctStr})${severeTxt} — an improvement above plan.${marginTxt}`,
         solution: isAr
           ? 'تحديد مصادر الفائض (إيراد أو ضبط تكلفة) وتثبيتها في تقديرات الفترة القادمة مع خطة صرف نقدي منظم للفائض.'
           : 'Pinpoint the surplus sources (revenue or cost control), carry them into next period’s estimates, and plan an orderly use of the surplus cash.',
@@ -2733,39 +2617,60 @@ function budgetDiagnosis(state, r, st) {
     }
     return {
       issue: isAr
-        ? `التغير في ${isNet ? 'صافي الربح' : 'مجمل الربح'} (${C}) دون الموازنة التقديرية (${B}) بفجوة ${V} (${pctStr})${severeTxt} — النتيجة دون الخطة. راجع بنود الإيراد والتكاليف لتحديد مصدر الفجوة.`
-        : `The ${isNet ? 'net profit' : 'gross profit'} change (${C}) fell short of the budget target (${B}) by ${V} (${pctStr})${severeTxt} — the result is below plan. Review the revenue and cost lines to locate the source of the gap.`,
+        ? `التغير الفعلي في صافي الربح (${C}) دون الموازنة التقديرية (${B}) بفجوة ${V} (${pctStr})${severeTxt} — النتيجة دون الخطة. راجع بنود الإيراد والتكاليف لتحديد مصدر الفجوة.`
+        : `The actual net-profit change (${C}) fell short of the budget target (${B}) by ${V} (${pctStr})${severeTxt} — the result is below plan. Review the revenue and cost lines to locate the source of the gap.`,
       solution: isAr
         ? `مراجعة أكبر انحرافين (الإيراد أولاً ثم أكبر بند مصروف) وخطة تصحيح ربع سنوية لسد ${V}، مع إعادة ضبط موازنة الفترة القادمة على الأساس نفسه.`
         : `Review the two largest variances (revenue first, then the biggest expense line) with a quarterly correction plan to close ${V}, and rebase next period’s budget accordingly.`,
     };
   }
 
-  // ---- balance-sheet lines ----
-  const sol = BUDGET_BAL_SOLUTIONS[r.key] || BUDGET_BAL_SOLUTIONS.default;
+  // ---- cost & expense lines (purchases, op, admin, advertising, financing) ----
+  const label = lang === 'ar'
+    ? ({ purchases: 'التكلفة', opExpenses: 'مصاريف التشغيل', adminExpenses: 'المصاريف الإدارية', advertising: 'مصاريف الدعاية والإعلان', financing: 'مصاريف التمويل' })[r.key]
+    : ({ purchases: 'cost', opExpenses: 'operating expenses', adminExpenses: 'administrative expenses', advertising: 'advertising expenses', financing: 'financing costs' })[r.key];
   if (st.favorable) {
     return {
       issue: isAr
-        ? `التغير في الرصيد (${C}) أقل من الموازنة التقديرية (${B}) بفارق ${V} (${pctStr})${severeTxt} — حركة أقل من المخطط، غالباً بسبب توقيت تحصيل أو سداد أو تصريف أسرع من الخطة.`
-        : `The balance change (${C}) is below the budget target (${B}) by ${V} (${pctStr})${severeTxt} — movement below plan, usually from collection or payment timing, or faster disposal than planned.`,
-      solution: isAr ? sol.ar : sol.en,
+        ? `التغير الفعلي في ${label} (${C}) أقل من الموازنة التقديرية (${B}) بوفر ${V} (${pctStr})${severeTxt} — انضباط في نمو الإنفاق يحسّن النتيجة، بشرط ألا يكون تقليصاً لأنشطة أساسية مؤجلة للفترة القادمة.`
+        : `The actual change in ${label} (${C}) is below the budget target (${B}) by ${V} (${pctStr})${severeTxt} — spending-growth discipline that improves the bottom line, provided it is not core activity deferred to next period.`,
+      solution: isAr
+        ? 'التحقق أن الوفر ناتج عن كفاءة (تفاوض أسعار/تقليل فاقد) لا عن تأجيل التزامات، ثم تثبيته في موازنة الفترة القادمة.'
+        : 'Verify the saving reflects efficiency (price negotiation, less waste) rather than deferred obligations, then lock it into next period’s budget.',
     };
   }
+  if (r.key === 'financing') {
+    return {
+      issue: isAr
+        ? `التغير الفعلي في مصاريف التمويل (${C}) تجاوز الموازنة التقديرية (${B}) بزيادة ${V} (${pctStr})${severeTxt} — كلفة تمويل أعلى من الخطة، غالباً من استخدام السحب على المكشوف أو اقتراض غير مجدول.`
+        : `The actual financing-cost change (${C}) exceeded the budget target (${B}) by ${V} (${pctStr})${severeTxt} — funding costs above plan, typically from overdraft usage or unscheduled borrowing.`,
+      solution: isAr
+        ? `التفاوض على كلفة التمويل وجدولة القروض مع البنك، وتسوية السحب على المكشوف لخفض الفارق (${V}) ولو تدريجياً خلال الفترة.`
+        : `Renegotiate funding costs and reschedule loans with the bank, and clear the overdraft to close the ${V} gap even gradually over the period.`,
+    };
+  }
+  const shareAct = inc.revenue > 0 ? Math.abs(r.change) / inc.revenue : null;
+  const shareTxt = shareAct !== null
+    ? (isAr ? ` البند يضغط مباشرة على الهامش.` : ` The line presses directly on the margin.`)
+    : '';
   return {
     issue: isAr
-      ? `التغير في الرصيد (${C}) تجاوز الموازنة التقديرية (${B}) بانحراف ${V} (${pctStr})${severeTxt} — تركّز أعلى من المخطط في هذا البند يجمّد نقدية أو يرفع التزاماً خارج الخطة المعتمدة.`
-      : `The balance change (${C}) exceeded the budget target (${B}) by ${V} (${pctStr})${severeTxt} — a higher-than-planned concentration in this line either idles cash or adds an obligation outside the approved plan.`,
-    solution: isAr ? sol.ar : sol.en,
+      ? `التغير الفعلي في ${label} (${C}) تجاوز الموازنة التقديرية (${B}) بزيادة ${V} (${pctStr})${severeTxt} — نمو إنفاق أعلى من الخطة يضغط على النتيجة مباشرة.${shareTxt}`
+      : `The actual change in ${label} (${C}) exceeded the budget target (${B}) by ${V} (${pctStr})${severeTxt} — spend growth above plan that presses directly on the bottom line.${shareTxt}`,
+    solution: isAr
+      ? `حصر أكبر بنود المصروف من دفتر الأستاذ ووضع سقف إنفاق شهري؛ الهدف إعادة البند للموازنة بخفض ${V} قبل نهاية الفترة.`
+      : `List the largest expense detail accounts from the ledger and set a monthly spend cap; the goal is to bring the line back to budget by cutting ${V} before period end.`,
   };
 }
 
-// The standalone Budget dashboard: source status, the التغير vs الموازنة
-// comparison table with visual bars, and the entry/edit form. When no targets
-// exist the clean empty state takes over with its "إضافة موازنة تقديرية" CTA.
+// The standalone Budget dashboard: header, then the entry/edit form or the
+// 4-section executive comparison. When no targets are entered the clean empty
+// state takes over with its "إضافة موازنة تقديرية" CTA.
 function renderBudgetView(state, companyDisplay, periodDisplay) {
   const isAr = lang === 'ar';
-  const hasTargets = state.budgetTargets && Object.keys(state.budgetTargets).length > 0;
-  const viewTitle = isAr ? 'الموازنة التقديرية — التغير مقابل الموازنة' : 'Budget — Change vs. Budget Target';
+  const entered = BUDGET_LINES.filter(def =>
+    budgetTargetEntered(state.budgetTargets ? state.budgetTargets[def.key] : null)).length > 0;
+  const viewTitle = isAr ? 'الموازنة التقديرية' : 'Budget';
 
   const head = `
     <div class="dash-title-row">
@@ -2780,7 +2685,7 @@ function renderBudgetView(state, companyDisplay, periodDisplay) {
   let body = '';
   if (__budgetEditMode) {
     body = renderBudgetEntryForm(state);
-  } else if (hasTargets) {
+  } else if (entered) {
     body = renderBudgetChangeVsTargetView(state);
   } else {
     body = renderBudgetEmptyState();
@@ -2799,112 +2704,221 @@ function renderBudgetBadge(state) {
   return '';
 }
 
-// The comparison table: التغير (Actual − Previous) against الموازنة التقديرية
-// per line, with the difference (التغير − الموازنة), percentage, status badge,
-// المشكلة / السبب and الحل المقترح — plus paired visual bars per row.
-function renderBudgetChangeVsTargetView(state) {
+// SECTION 1 — Top KPI strip: one nested KPI card per budgeted line showing the
+// actual Change, the Budget target and the variance % (green = healthy, red =
+// over-budget / shortfall), mirroring renderOverviewDashboard's KPI cards.
+function renderBudgetKpiStrip(state, rows) {
   const isAr = lang === 'ar';
-  const rows = budgetComparisonRows(state);
-  const withTarget = rows.filter(r => r.target !== null);
-  const maxBar = Math.max(1, ...rows.flatMap(r => [Math.abs(r.change), Math.abs(r.target || 0)]));
-  const barPct = v => Math.abs(v) > 0 ? Math.min(100, Math.max(3, Math.round((Math.abs(v) / maxBar) * 100))) : 0;
+  const changeLbl = isAr ? 'التغير الفعلي' : 'Actual Change';
+  const targetLbl = isAr ? 'الموازنة التقديرية' : 'Budget Target';
+  const cards = rows.map((r, i) => {
+    const st = budgetStatus(r);
+    const pctStr = st.pct !== null ? `${st.pct >= 0 ? '+' : ''}${(st.pct * 100).toFixed(1)}%` : '—';
+    const deltaLbl = isAr
+      ? `${st.favorable ? 'ضمن الموازنة' : 'انحراف عن الموازنة'} ${pctStr}`
+      : `${st.favorable ? 'Within budget' : 'Off budget'} ${pctStr}`;
+    const sparkHeights = [38, 56, 48, 90, 62, 50, 72].map((h, j) =>
+      Math.max(12, Math.round(h * (0.8 + 0.3 * Math.abs(Math.sin((i + 1) * (j + 2)))))));
+    return `
+      <div class="nkpi-outer budget-nkpi">
+        <div class="nkpi-inner">
+          <div class="nkpi-text">
+            <span class="nkpi-label">${escHtml(r.name)}</span>
+            <span class="nkpi-number">${escHtml(fmtAmount(r.change))}</span>
+          </div>
+          <div class="nkpi-spark" aria-hidden="true">
+            ${sparkHeights.map((h, j) => `<i${j === 3 ? ' class="pk"' : ''} style="height:${h}%; animation-delay:${(0.04 + j * 0.04).toFixed(2)}s"></i>`).join('')}
+          </div>
+        </div>
+        <div class="nkpi-footer">
+          <span class="nkpi-info-icon">i</span>
+          <span class="nkpi-delta ${st.favorable ? 'up' : 'down'}">${escHtml(deltaLbl)}</span>
+        </div>
+        <div class="budget-nkpi-target">
+          <span>${escHtml(targetLbl)}: <strong class="budget-target-num">${escHtml(fmtAmount(r.target))}</strong></span>
+          <span class="budget-nkpi-chg">${escHtml(changeLbl)}: <strong>${escHtml(fmtAmount(r.change))}</strong></span>
+        </div>
+      </div>`;
+  }).join('');
+  return `<div class="nested-kpi-grid">${cards}</div>`;
+}
 
-  const kpis = [
-    {
-      label: isAr ? 'بنود بموازنة' : 'Lines with budget',
-      val: String(withTarget.length),
-      sub: isAr ? `من إجمالي ${rows.length} بند` : `of ${rows.length} total lines`,
-    },
-    {
-      label: isAr ? 'فائض عن الموازنة' : 'Above budget',
-      val: String(withTarget.filter(r => (budgetStatus(r) || {}).favorable).length),
-      sub: isAr ? 'تغير يحقق أو يتجاوز المستهدف' : 'change meets or beats target',
-    },
-    {
-      label: isAr ? 'تجاوز للموازنة' : 'Below budget',
-      val: String(withTarget.filter(r => {
-        const st = budgetStatus(r);
-        return st && !st.favorable;
-      }).length),
-      sub: isAr ? 'تغير دون المستهدف' : 'change short of target',
-    },
-  ];
+// SECTION 2 — Flagship visual comparison chart on warm paper (.cct-root sand
+// grain, cobalt #163E9A for التغير الفعلي, terracotta #DE5C3A for الموازنة
+// التقديرية) with interactive hover tooltips. Only budgeted lines appear.
+function renderBudgetFlagshipChart(state, rows) {
+  const isAr = lang === 'ar';
+  if (!rows.length) return '';
+  const changeColor = '#163E9A';
+  const targetColor = '#DE5C3A';
+  const top = cctNiceMax(Math.max(1, ...rows.flatMap(r => [Math.abs(r.change), Math.abs(r.target)])));
+  const barPct = v => Math.abs(v) > 0 ? Math.min(100, Math.max(4, Math.round((Math.abs(v) / top) * 100))) : 0;
 
-  const kpiHtml = kpis.map(x => `
-    <div class="budget-kpi">
-      <span class="budget-kpi-label">${escHtml(x.label)}</span>
-      <span class="budget-kpi-value">${escHtml(x.val)}</span>
-      <span class="budget-kpi-sub">${escHtml(x.sub)}</span>
+  const groupsHtml = rows.map((r, i) => `
+    <div class="budget-chart-group" data-bc-idx="${i}" title="${escAttr(r.name)}">
+      <div class="budget-chart-pair">
+        <div class="budget-chart-col">
+          <div class="budget-chart-bar change" style="height:${barPct(r.change)}%;"></div>
+        </div>
+        <div class="budget-chart-col">
+          <div class="budget-chart-bar target" style="height:${barPct(r.target)}%;"></div>
+        </div>
+      </div>
     </div>
   `).join('');
 
+  const legend = `
+    <div class="cl-legend">
+      <span class="cl-leg-btn" style="cursor:default;">
+        <i style="background:${changeColor};"></i>
+        <span>${isAr ? 'التغير الفعلي' : 'Actual Change'}</span>
+      </span>
+      <span class="cl-leg-btn" style="cursor:default;">
+        <i style="background:${targetColor};"></i>
+        <span>${isAr ? 'الموازنة التقديرية' : 'Budget Target'}</span>
+      </span>
+    </div>`;
+
+  const overCount = rows.filter(r => !budgetStatus(r).favorable).length;
+  const headlinePct = ((rows.length - overCount) / rows.length) * 100;
+  const withinLbl = isAr ? 'نسبة البنود ضمن الموازنة' : 'Budgeted lines within target';
+  const caption = isAr
+    ? 'مقارنة التغير الفعلي (فعلي − سابق) مع الموازنة التقديرية للبنود المدخلة فقط'
+    : 'Actual change (current − previous) vs. the entered budget targets, budgeted lines only';
+
+  return `
+    <div class="cct-root budget-flagship" style="--cct-accent:#163E9A;--h:clamp(200px,26vw,250px);">
+      <div class="cct-head">
+        <div>
+          <div class="cct-title">${isAr ? 'مقارنة التغير مع الموازنة التقديرية' : 'Change vs. Budget Target'}</div>
+          <div class="cct-cap">${escHtml(caption)}</div>
+          <div class="cl-headline-row">
+            <strong class="cl-big-num">${headlinePct.toFixed(0)}%</strong>
+            <span class="cl-delta-pill ${overCount === 0 ? 'cl-delta-up' : 'cl-delta-down'}">
+              ${overCount === 0 ? '▲' : '▼'} ${overCount === 0
+                ? (isAr ? 'كل البنود ضمن الموازنة' : 'all lines on budget')
+                : (isAr ? `${overCount} بند خارج الموازنة` : `${overCount} line(s) off budget`)}
+            </span>
+          </div>
+          <div class="cl-desc">${escHtml(withinLbl)} — ${rows.length - overCount} / ${rows.length}</div>
+        </div>
+        <span class="cct-badge">${SVG_ICONS.budget}</span>
+      </div>
+
+      <div class="cct-chart budget-chart-wrap">
+        <div class="cct-y">
+          <span style="top:0%">${formatCompactAxis(top)}</span>
+          <span style="top:25%">${formatCompactAxis(top * 0.75)}</span>
+          <span style="top:50%">${formatCompactAxis(top * 0.5)}</span>
+          <span style="top:75%">${formatCompactAxis(top * 0.25)}</span>
+          <span style="top:100%">0</span>
+        </div>
+        <div class="cct-plot budget-chart-plot">
+          <span class="cct-grid" style="top:0%"></span>
+          <span class="cct-grid" style="top:25%"></span>
+          <span class="cct-grid" style="top:50%"></span>
+          <span class="cct-grid" style="top:75%"></span>
+          ${groupsHtml}
+          <div class="cct-tip" id="budget-chart-tip">
+            <div class="cct-tip-d" id="budget-tip-d"></div>
+            <div class="cct-tip-v"><i></i><span id="budget-tip-chg"></span></div>
+          </div>
+        </div>
+        <div class="cct-x budget-chart-x">
+          <div class="budget-chart-xlbls">${rows.map(r =>
+            `<span title="${escAttr(r.name)}">${escHtml(r.name.length > 18 ? r.name.slice(0, 17) + '…' : r.name)}</span>`).join('')}</div>
+          <span class="cct-pin" id="budget-chart-pin"></span>
+        </div>
+      </div>
+
+      ${legend}
+    </div>
+  `;
+}
+
+function wireBudgetFlagshipChart(state, rows) {
+  const plot = document.querySelector('.budget-chart-plot');
+  const tip = document.getElementById('budget-chart-tip');
+  if (!plot || !tip) return;
+  const root = plot.closest('.budget-flagship');
+  const tipD = document.getElementById('budget-tip-d');
+  const tipChg = document.getElementById('budget-tip-chg');
+  const pin = document.getElementById('budget-chart-pin');
+  const groups = plot.querySelectorAll('.budget-chart-group');
+  const n = groups.length || 1;
+  const isAr = lang === 'ar';
+  groups.forEach((g, idx) => {
+    g.addEventListener('mouseenter', () => {
+      const r = rows[idx];
+      if (!r) return;
+      const st = budgetStatus(r);
+      if (root) root.classList.add('cct-hot');
+      plot.classList.add('budget-hot');
+      groups.forEach(x => x.classList.toggle('budget-act', x === g));
+      const pct = (idx + 0.5) / n;
+      const niceTop = cctNiceMax(Math.max(1, ...rows.flatMap(rr => [Math.abs(rr.change), Math.abs(rr.target)])));
+      const lvPct = Math.min(100, (Math.abs(r.change) / niceTop) * 100);
+      if (pin) {
+        pin.style.left = pct + '%';
+        pin.textContent = r.name.slice(0, 18);
+      }
+      if (tip) {
+        tip.classList.toggle('cct-flipx', pct > 66);
+        tip.style.left = pct + '%';
+        tip.style.top = `clamp(26px, ${(1 - lvPct / 100) * 100}%, calc(100% - 26px))`;
+        if (tipD) tipD.textContent = r.name;
+        if (tipChg) {
+          tipChg.textContent = isAr
+            ? `التغير ${fmtAmount(r.change)} • الموازنة ${fmtAmount(r.target)} • ${st.favorable ? 'ضمن الموازنة' : 'خارج الموازنة'}`
+            : `Change ${fmtAmount(r.change)} • Budget ${fmtAmount(r.target)} • ${st.favorable ? 'within budget' : 'off budget'}`;
+        }
+      }
+    });
+  });
+  plot.addEventListener('mouseleave', () => {
+    if (root) root.classList.remove('cct-hot');
+    plot.classList.remove('budget-hot');
+    groups.forEach(x => x.classList.remove('budget-act'));
+  });
+}
+
+// SECTION 3 — Compact numbers-only 6-column table: البند, التغير الفعلي,
+// الموازنة التقديرية, الفارق, النسبة %, الحالة badge. No prose in cells so
+// every column fits with zero horizontal overflow.
+function renderBudgetCompactTable(state, rows) {
+  const isAr = lang === 'ar';
   const trs = rows.map(r => {
     const st = budgetStatus(r);
-    const diff = r.target === null ? null : st.diff;
-    const pct = st && st.pct !== null ? `${st.pct >= 0 ? '+' : ''}${(st.pct * 100).toFixed(1)}%` : '—';
-    let badgeHtml, issueTxt, solTxt;
-    if (st) {
-      const d = budgetDiagnosis(state, r, st);
-      badgeHtml = `<span class="badge ${st.cls} budget-status-badge">${escHtml(lang === 'ar' ? st.ar : st.en)}</span>`;
-      issueTxt = d.issue;
-      solTxt = d.solution;
-    } else {
-      badgeHtml = `<span class="badge budget-status-badge na">${lang === 'ar' ? 'بدون موازنة' : 'No target'}</span>`;
-      issueTxt = lang === 'ar'
-        ? '— لا يوجد مستهدف موازنة لهذا البند، فلا يمكن قياس الفارق بين التغير والموازنة.'
-        : '— No budget target for this line, so the change vs. budget gap cannot be measured.';
-      solTxt = lang === 'ar'
-        ? 'إضافة مستهدف للبند من شاشة إدخال الموازنة لتفعيل التحليل.'
-        : 'Add a target for the line from the budget entry screen to enable the analysis.';
-    }
+    const pctStr = st.pct !== null ? `${st.pct >= 0 ? '+' : ''}${(st.pct * 100).toFixed(1)}%` : '—';
+    const diffCls = st.favorable ? 'budget-diff-ok' : 'budget-diff-bad';
     return `
       <tr>
         <td class="line-name">${escHtml(r.name)}</td>
-        <td class="num">${fmtAmount(r.actual)}</td>
-        <td class="num">${fmtAmount(r.prev)}</td>
         <td class="num budget-change-cell">${fmtAmount(r.change)}</td>
-        <td class="num budget-target-cell">${r.target === null ? '—' : fmtAmount(r.target)}</td>
-        <td class="num">${diff === null ? '—' : fmtAmount(diff)}</td>
-        <td class="num">${pct}</td>
-        <td class="center">${badgeHtml}</td>
-        <td>
-          <div class="budget-bars" aria-hidden="true">
-            <div class="budget-bar-track"><div class="budget-bar-fill change" style="width:${barPct(r.change)}%;"></div></div>
-            <div class="budget-bar-track slim"><div class="budget-bar-fill target" style="width:${barPct(r.target || 0)}%;"></div></div>
-          </div>
-        </td>
-        <td class="budget-diag">${escHtml(issueTxt)}</td>
-        <td class="budget-diag">${escHtml(solTxt)}</td>
+        <td class="num budget-target-cell">${fmtAmount(r.target)}</td>
+        <td class="num ${diffCls}">${fmtAmount(st.diff)}</td>
+        <td class="num ${diffCls}">${pctStr}</td>
+        <td class="center"><span class="badge ${st.cls}">${escHtml(isAr ? st.ar : st.en)}</span></td>
       </tr>`;
   }).join('');
 
-  const legend = `
-    <div class="chart-legend" style="margin-bottom:12px;">
-      <span class="legend-item"><i class="legend-sq dark"></i>${isAr ? 'التغير (فعلي − سابق)' : 'CHANGE (ACTUAL − PREVIOUS)'}</span>
-      <span class="legend-item"><i class="legend-sq gray"></i>${isAr ? 'الموازنة التقديرية' : 'BUDGET TARGET'}</span>
-    </div>`;
-
   return `
-    ${renderBudgetKpiStrip(kpiHtml)}
-    <div class="card budget-compare-card">
-      <div class="budget-compare-head">
-        ${renderBudgetBadge(state)}
-        <button type="button" class="ctrl-pill dark" id="btn-edit-budget">${isAr ? 'تعديل الموازنة' : 'Edit Budget'}</button>
+    <div class="panel-card budget-table-card">
+      <div class="panel-head">
+        <span class="panel-title">${isAr ? 'الأرقام — التغير مقابل الموازنة التقديرية' : 'NUMBERS — CHANGE VS. BUDGET'}</span>
+        <div class="chart-legend">
+          <span class="legend-item"><i class="legend-sq" style="background:#163E9A;"></i>${isAr ? 'التغير' : 'CHANGE'}</span>
+          <span class="legend-item"><i class="legend-sq" style="background:#DE5C3A;"></i>${isAr ? 'الموازنة' : 'BUDGET'}</span>
+        </div>
       </div>
-      ${legend}
-      <table class="stmt-table ratio-table budget-table">
+      <table class="stmt-table budget-compact-table">
         <thead><tr>
           <th>${t('stmt.line')}</th>
-          <th class="num">${t('stmt.current')}</th>
-          <th class="num">${t('stmt.previous')}</th>
-          <th class="num">${isAr ? 'التغير' : 'Change'}</th>
+          <th class="num">${isAr ? 'التغير الفعلي' : 'Actual Change'}</th>
           <th class="num">${isAr ? 'الموازنة التقديرية' : 'Budget Target'}</th>
-          <th class="num">${isAr ? 'الفارق (التغير − الموازنة)' : 'Diff (Change − Budget)'}</th>
-          <th class="num">%</th>
-          <th class="center">${isAr ? 'الحالة' : 'Status'}</th>
-          <th>${isAr ? 'مقارنة بصرية' : 'Visual Bars'}</th>
-          <th>${isAr ? 'المشكلة / السبب' : 'Issue / Cause'}</th>
-          <th>${isAr ? 'الحل المقترح' : 'Recommended Action'}</th>
+          <th class="num">${isAr ? 'الفارق' : 'Diff'}</th>
+          <th class="num">${isAr ? 'النسبة %' : '%'}</th>
+          <th style="text-align:center;">${isAr ? 'الحالة' : 'Status'}</th>
         </tr></thead>
         <tbody>${trs}</tbody>
       </table>
@@ -2912,8 +2926,60 @@ function renderBudgetChangeVsTargetView(state) {
   `;
 }
 
-function renderBudgetKpiStrip(kpiHtml) {
-  return `<div class="budget-kpi-strip">${kpiHtml}</div>`;
+// SECTION 4 — Separate diagnostic & solutions grid: one spacious card per
+// budgeted line with a semantic accent (green = healthy, red = off-target),
+// clearly separating المشكلة / السبب from الحل المقترح.
+function renderBudgetDiagGrid(state, rows) {
+  const isAr = lang === 'ar';
+  const cards = rows.map(r => {
+    const st = budgetStatus(r);
+    const d = budgetDiagnosis(state, r, st);
+    const pctStr = st.pct !== null ? `${st.pct >= 0 ? '+' : ''}${(st.pct * 100).toFixed(1)}%` : '—';
+    const tone = st.favorable ? 'ok' : 'bad';
+    const badgeTxt = isAr ? st.ar : st.en;
+    return `
+      <div class="budget-diag-card ${tone}">
+        <div class="budget-diag-head">
+          <h4 class="budget-diag-title">${escHtml(r.name)}</h4>
+          <span class="badge ${st.cls}">${escHtml(badgeTxt)}</span>
+        </div>
+        <div class="budget-diag-nums">
+          <span><em>${isAr ? 'التغير الفعلي' : 'Change'}</em><strong>${escHtml(fmtAmount(r.change))}</strong></span>
+          <span><em>${isAr ? 'الموازنة' : 'Budget'}</em><strong>${escHtml(fmtAmount(r.target))}</strong></span>
+          <span class="${tone}"><em>${isAr ? 'الفارق' : 'Diff'}</em><strong>${escHtml(fmtAmount(st.diff))} (${pctStr})</strong></span>
+        </div>
+        <div class="budget-diag-block problem">
+          <span class="budget-diag-block-label">${isAr ? 'المشكلة / السبب' : 'Cause / Analysis'}</span>
+          <p>${escHtml(d.issue)}</p>
+        </div>
+        <div class="budget-diag-block solution">
+          <span class="budget-diag-block-label">${isAr ? 'الحل المقترح' : 'Recommended Action'}</span>
+          <p>${escHtml(d.solution)}</p>
+        </div>
+      </div>`;
+  }).join('');
+  return `
+    <div class="budget-diag-grid">
+      ${cards}
+    </div>
+  `;
+}
+
+// The full executive comparison: KPI strip, flagship chart, compact table,
+// then the diagnostic cards grid.
+function renderBudgetChangeVsTargetView(state) {
+  const isAr = lang === 'ar';
+  const rows = budgetComparisonRows(state);
+  return `
+    <div class="budget-compare-head">
+      ${renderBudgetBadge(state)}
+      <button type="button" class="ctrl-pill dark" id="btn-edit-budget">${isAr ? 'تعديل الموازنة' : 'Edit Budget'}</button>
+    </div>
+    ${renderBudgetKpiStrip(state, rows)}
+    ${renderBudgetFlagshipChart(state, rows)}
+    ${renderBudgetCompactTable(state, rows)}
+    ${renderBudgetDiagGrid(state, rows)}
+  `;
 }
 
 function renderBudgetEmptyState() {
@@ -2936,48 +3002,43 @@ function renderBudgetEmptyState() {
   `;
 }
 
-// The target-entry form: one row per statement line (actual and previous shown
-// read-only for context; the target input is the only editable cell).
+// The budget entry/edit form: one row per budgetable line showing its name,
+// its actual التغير الفعلي badge for reference, and a clean numeric input for
+// الموازنة التقديرية — no Current/Previous columns. Save persists to state,
+// IndexedDB (via __mizanSaveBudgetTargets) and re-renders the dashboard.
 function renderBudgetEntryForm(state) {
+  const isAr = lang === 'ar';
   const targets = state.budgetTargets || {};
-  const rows = budgetComparisonRows(state);
-  const formRows = rows.map(r => {
-    const cur = Object.prototype.hasOwnProperty.call(targets, r.key) ? targets[r.key] : '';
+  const formRows = BUDGET_LINES.map(def => {
+    const { actual, prev } = budgetLineFigures(state, def);
+    const change = actual - prev;
+    const name = isAr ? def.ar : def.en;
+    const raw = Object.prototype.hasOwnProperty.call(targets, def.key) ? targets[def.key] : '';
+    const echo = (raw === null || raw === undefined) ? '' : String(raw);
     return `
-      <tr>
-        <td class="line-name">${escHtml(r.name)}</td>
-        <td class="num">${fmtAmount(r.actual)}</td>
-        <td class="num">${fmtAmount(r.prev)}</td>
-        <td class="num">
-          <input type="number" step="any" class="budget-target-input" data-budget-key="${escAttr(r.key)}"
-            value="${cur === '' ? '' : escAttr(String(cur))}"
-            placeholder="${lang === 'ar' ? 'المستهدف' : 'Target'}"
-            aria-label="${escAttr(r.name)}">
-        </td>
-      </tr>`;
+      <div class="budget-entry-row">
+        <span class="budget-entry-name">${escHtml(name)}</span>
+        <span class="budget-entry-change">${isAr ? 'التغير الفعلي' : 'Change'}: <strong>${escHtml(fmtAmount(change))}</strong></span>
+        <input type="number" step="any" class="budget-target-input" data-budget-key="${escAttr(def.key)}"
+          value="${escAttr(echo)}"
+          placeholder="${isAr ? 'الموازنة التقديرية' : 'Budget target'}"
+          aria-label="${escAttr(name)}">
+      </div>`;
   }).join('');
 
   return `
     <div class="card budget-entry-card">
       <div class="budget-compare-head">
-        <span class="budget-form-title">${lang === 'ar' ? 'إدخال الموازنة التقديرية' : 'Budget Target Entry'}</span>
+        <span class="budget-form-title">${isAr ? 'إدخال الموازنة التقديرية' : 'Budget Target Entry'}</span>
         <div style="display:flex; gap:8px;">
-          <button type="button" class="ctrl-pill" id="btn-budget-cancel">${lang === 'ar' ? 'إلغاء' : 'Cancel'}</button>
-          <button type="button" class="ctrl-pill dark" id="btn-budget-save">${lang === 'ar' ? 'حفظ الموازنة' : 'Save Budget'}</button>
+          <button type="button" class="ctrl-pill" id="btn-budget-cancel">${isAr ? 'إلغاء' : 'Cancel'}</button>
+          <button type="button" class="ctrl-pill dark" id="btn-budget-save">${isAr ? 'حفظ الموازنة' : 'Save Budget'}</button>
         </div>
       </div>
-      <p class="muted-note" style="margin:0 0 12px 0;">${lang === 'ar'
-        ? 'أدخل مستهدف التغير لكل بند (التغير = الفعلي − السابق). القيم الفارغة تُتجاهل عند الحفظ.'
-        : 'Enter the change target per line (change = actual − previous). Empty values are ignored on save.'}</p>
-      <table class="stmt-table budget-table">
-        <thead><tr>
-          <th>${t('stmt.line')}</th>
-          <th class="num">${t('stmt.current')}</th>
-          <th class="num">${t('stmt.previous')}</th>
-          <th class="num">${lang === 'ar' ? 'الموازنة التقديرية' : 'Budget Target'}</th>
-        </tr></thead>
-        <tbody>${formRows}</tbody>
-      </table>
+      <p class="muted-note" style="margin:0 0 14px 0;">${isAr
+        ? 'أدخل الموازنة التقديرية لكل بند. تُعرض البنود التي أُدخل لها موازنة غير صفرية فقط في لوحة المقارنة؛ القيم الفارغة أو الصفر تُتجاهل.'
+        : 'Enter the budget target per line. Only lines with a non-zero entered target appear in the comparison dashboard; empty or zero values are ignored.'}</p>
+      <div class="budget-entry-list">${formRows}</div>
     </div>
   `;
 }
