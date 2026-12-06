@@ -608,6 +608,10 @@ function buildWorkbook(state, ExcelJS) {
     let er = 5;
     for (const [label, key] of rows) {
       const line = P.lines.find(l => l.key === key) || { cur: 0, prev: 0 };
+      // v8 parity: omit a zero-only prior-adjustments row so صافي ربح lands on
+      // row 8 and إجمالي حقوق الملكية on row 9, with C8 = previous net profit
+      // from قائمة الدخل (E18) — never the margin row (E19) below it.
+      if (key === 'prior_adj' && (line.cur || 0) === 0 && (line.prev || 0) === 0) continue;
       const cell = bsCell[key];
       wsEq.getCell(er, 2).value = label;
       wsEq.getCell(er, 3).value = cell ? withResult({ formula: `${BSNAME}!${cell.prev}` }, line.prev) : 0;
@@ -837,16 +841,64 @@ function buildWorkbook(state, ExcelJS) {
     wsPC.getColumn(2).width = 28; wsPC.getColumn(3).width = 22; wsPC.getColumn(4).width = 22;
     wsPC.getColumn(5).width = 22; wsPC.getColumn(6).width = 15; wsPC.getColumn(7).width = 52;
     const BSNAME = `'${N.bs}'`;
+    // Data-driven variance commentary: exact amounts, % change and specific
+    // balance-sheet drivers per line key (deterministic, no external AI).
+    const pcComment = (key, cur, prev) => {
+      const delta = (cur || 0) - (prev || 0);
+      const pct = (prev && prev > 0) ? ((delta / prev) * 100) : null;
+      const pctTxt = pct !== null ? `${Math.abs(pct).toFixed(1)}%` : '';
+      const dirAr = delta > 0 ? 'ارتفاع' : 'انخفاض';
+      const dirEn = delta > 0 ? 'rose' : 'fell';
+      if (Math.abs(delta) < 1) {
+        return isAr ? 'رصيد مستقر دون تغيير بين الفترتين.' : 'Unchanged balance across periods.';
+      }
+      const baseAr = `${dirAr} البند من ${fmtShortM(prev)} إلى ${fmtShortM(cur)} ريال (فرق ${fmtShortM(Math.abs(delta))}${pct ? ` أي ${pctTxt}` : ''}).`;
+      const baseEn = `The line ${dirEn} from ${fmtShortM(prev)} to ${fmtShortM(cur)} (delta ${fmtShortM(Math.abs(delta))}${pct ? `, ${pctTxt}` : ''}).`;
+      const dir = delta > 0 ? 'up' : 'down';
+      const driverAr = {
+        banks: 'نمو النقد لدى البنوك يعزز القدرة على سداد الالتزامات الفورية وتسوية أي سحب على المكشوف.',
+        overdraft: 'توسع السحب على المكشوف يرفع كلفة التمويل قصير الأجل — يُدرس تسويته من فائض النقد.',
+        receivables: 'نمو الذمم المدينة يجمّد نقدية التشغيل — متابعة أعمار الديون وتكثيف التحصيل.',
+        wip: 'تراكم أعمال تحت التنفيذ يجمّد رأس مال العامل — تسريع الفوترة على مراحل الإنجاز.',
+        fixed_assets: dir === 'up'
+          ? 'توسع الأصول الثابتة يرفع قاعدة الإهلاك المستقبلية ويستلزم تقييم العائد على الاستثمار.'
+          : 'انخفاض صافي الأصول الثابتة يتبع إهلاك الفترة — متابعة كفاية الاستثمار الرأسمالي للتجديد.',
+        inv_re: 'نمو الاستثمارات العقارية يدعم التدفقات التشغيلية المستقبلية وخدمة القروض طويلة الأجل.',
+        inv_funds: 'حركة صناديق الاستثمار العقارية تعكس إعادة توظيف فائض السيولة.',
+        related_dr: 'توسع أرصدة الأطراف ذات العلاقة المدينة — توثيقها وتسويتها وفق محاضر معتمدة.',
+        suppliers: 'ارتفاع أرصدة الموردين يعكس توسع المشتريات — جدولة سداد واضحة تحفظ شروط الائتمان.',
+        other_credit: 'حركة الذمم الدائنة الأخرى — مطابقة أرصدتها مع كشوفات أصحابها.',
+        related_cr: 'حركة أرصدة الأطراف ذات العلاقة الدائنة — توثيقها وتسويتها وفق محاضر معتمدة.',
+        loans_lt: 'حركة القروض طويلة الأجل تغيّر هيكل الرافعة البنكية — ربط السداد بتدفقات التشغيل والاستثمارات.',
+        emp_prov: 'حركة مخصص نهاية الخدمة تتبع أعداد ونِداوات الموظفين وفق المعيار المحاسبي.',
+        inv_loss: 'حركة التزام خسائر الاستثمار — الإفصاح عن أسبابه في الإيضاحات.',
+      }[key] || '';
+      const driverEn = {
+        banks: 'Growth in cash at banks strengthens the ability to settle immediate obligations and clear any overdraft.',
+        overdraft: 'A wider overdraft raises short-term funding cost — consider settling it from excess cash.',
+        receivables: 'Receivables growth locks up operating cash — monitor aging and intensify collection.',
+        wip: 'WIP build-up freezes working capital — accelerate milestone billing.',
+        fixed_assets: dir === 'up'
+          ? 'Fixed-asset expansion raises the future depreciation base and warrants an ROI review.'
+          : 'The fall in net fixed assets tracks period depreciation — watch renewal capex adequacy.',
+        inv_re: 'Investment-property growth supports future operating flows and long-term loan service.',
+        inv_funds: 'Real-estate fund movement reflects redeployment of surplus liquidity.',
+        related_dr: 'Growth in related-party debit balances — document and settle per approved minutes.',
+        suppliers: 'Higher supplier balances reflect purchase expansion — a clear repayment schedule preserves credit terms.',
+        other_credit: 'Movement in other payables — reconcile balances with counterparties.',
+        related_cr: 'Movement in related-party credit balances — document and settle per approved minutes.',
+        loans_lt: 'Long-term loan movement shifts the bank leverage structure — match repayment to operating and investment flows.',
+        emp_prov: 'End-of-service provision movement tracks headcount and per the accounting standard.',
+        inv_loss: 'Investment loss commitment movement — disclose its causes in the notes.',
+      }[key] || '';
+      return isAr ? `${baseAr} ${driverAr}`.trim() : `${baseEn} ${driverEn}`.trim();
+    };
     let pcr = 5;
     for (const line of P.lines.filter(l => l.section !== 'equity')) {
       if (line.key.startsWith('other_') && Math.abs(line.cur || 0) < 0.005 && Math.abs(line.prev || 0) < 0.005) continue;
       const cell = bsCell[line.key];
       const delta = (line.cur || 0) - (line.prev || 0);
-      const comment = Math.abs(delta) < 1
-        ? (isAr ? 'رصيد مستقر دون تغيير بين الفترتين.' : 'Unchanged balance across periods.')
-        : delta > 0
-          ? (isAr ? `ارتفاع الرصيد بمقدار ${fmtShortM(delta)} ريال عن الفترة السابقة.` : `Increased by ${fmtShortM(delta)} vs prior period.`)
-          : (isAr ? `انخفاض الرصيد بمقدار ${fmtShortM(Math.abs(delta))} ريال عن الفترة السابقة.` : `Decreased by ${fmtShortM(Math.abs(delta))} vs prior period.`);
+      const comment = pcComment(line.key, line.cur, line.prev);
 
       wsPC.getCell(pcr, 2).value = isAr ? line.ar : line.en;
       wsPC.getCell(pcr, 3).value = cell ? withResult({ formula: `${BSNAME}!${cell.cur}` }, line.cur) : line.cur;
@@ -879,14 +931,45 @@ function buildWorkbook(state, ExcelJS) {
     wsIC.getColumn(2).width = 32; wsIC.getColumn(3).width = 22; wsIC.getColumn(4).width = 22;
     wsIC.getColumn(5).width = 22; wsIC.getColumn(6).width = 15; wsIC.getColumn(7).width = 52;
     const ISNAME = `'${N.is}'`;
+    // Data-driven revenue/expense variance commentary with exact amounts,
+    // % changes and specific drivers (deterministic).
+    const icComment = (key, cur, prev) => {
+      const delta = (cur || 0) - (prev || 0);
+      const pct = (prev && prev > 0) ? ((delta / prev) * 100) : null;
+      const pctTxt = pct !== null ? `${Math.abs(pct).toFixed(1)}%` : '';
+      if (Math.abs(delta) < 1) {
+        return isAr ? 'بند ثابت بين الفترتين دون تغيير.' : 'Stable across periods.';
+      }
+      const dirAr = delta > 0 ? 'زيادة' : 'انخفاض';
+      const dirEn = delta > 0 ? 'grew' : 'declined';
+      const baseAr = `${dirAr} من ${fmtShortM(prev)} إلى ${fmtShortM(cur)} ريال (فرق ${fmtShortM(Math.abs(delta))}${pct !== null ? ` أي ${pctTxt}` : ''}).`;
+      const baseEn = `${dirEn} from ${fmtShortM(prev)} to ${fmtShortM(cur)} (delta ${fmtShortM(Math.abs(delta))}${pct !== null ? `, ${pctTxt}` : ''}).`;
+      const driverAr = {
+        total_rev: cur > prev ? 'قفزة في الإيرادات تعكس توسع النشاط ورفع قاعدة الربحية — يُربط التوسع بضبط التكلفة الحدية.' : 'تراجع الإيرادات يستلزم مراجعة تسعير وحجم المشاريع قبل انعكاسه على الهوامش.',
+        purchases: cur > prev ? 'ارتفاع تكلفة النشاط يتبع توسع الإيرادات — مراجعة أسعار المشتريات لإبقاء الهامش الإجمالي.' : 'انخفاض تكلفة النشاط يحسّن الهامش الإجمالي المباشر.',
+        op_exp: 'مصاريف التشغيل تتحرك مع حجم النشاط — تحليلها مقابل كل ريال إيراد جديد.',
+        gross_profit: 'حركة مجمل الربح تحدد اتجاه الهامش الإجمالي وقدرة التشغيل على تمويل المصاريف الأخرى.',
+        admin_exp: 'ضبط المصاريف الإدارية عند توسع النشاط لأنها البند الأكبر قابل للاقتصاد.',
+        advertising: 'مصاريف الدعاية تُقاس بعائدها على نمو الإيراد وليس بمقدارها المطلق.',
+        financing: 'مصاريف التمويل تتبع حجم الاقتراض والسحب على المكشوف — مراجعة كلفة الدين.',
+        net_profit: 'صافي الربح هو محصلة الفروقات أعلاه — يُربط تحركه بتغير الإيراد وكل بند تكلفة.',
+      }[key] || '';
+      const driverEn = {
+        total_rev: cur > prev ? 'A revenue jump reflecting activity expansion and a bigger profit base — pair growth with marginal cost control.' : 'A revenue decline warrants a pricing and project-volume review before margins erode.',
+        purchases: cur > prev ? 'Activity cost tracks revenue growth — review purchase pricing to defend gross margin.' : 'Lower activity cost directly improves gross margin.',
+        op_exp: 'Operating expenses move with activity volume — analyze them per riyal of new revenue.',
+        gross_profit: 'Gross profit movement sets the gross-margin trend and the capacity to fund other expenses.',
+        admin_exp: 'Keep administrative costs controlled as activity expands; they are the largest economizable line.',
+        advertising: 'Advertising spend is measured by its return on revenue growth, not its absolute size.',
+        financing: 'Financing costs track borrowing and overdraft usage — review the cost of debt.',
+        net_profit: 'Net profit nets off all the variances above — tie its movement to revenue and each cost line.',
+      }[key] || '';
+      return isAr ? `${baseAr} ${driverAr}`.trim() : `${baseEn} ${driverEn}`.trim();
+    };
     let icr = 5;
-    const icRow = (label, curF, curV, prevF, prevV, isBold = false) => {
+    const icRow = (label, curF, curV, prevF, prevV, isBold = false, key = '') => {
       const delta = (curV || 0) - (prevV || 0);
-      const comment = Math.abs(delta) < 1
-        ? (isAr ? 'بند ثابت بين الفترتين دون تغيير.' : 'Stable across periods.')
-        : delta > 0
-          ? (isAr ? `زيادة بمقدار ${fmtShortM(delta)} ريال مقارنة بالفترة السابقة.` : `Increased by ${fmtShortM(delta)} vs prior.`)
-          : (isAr ? `انخفاض بمقدار ${fmtShortM(Math.abs(delta))} ريال مقارنة بالفترة السابقة.` : `Decreased by ${fmtShortM(Math.abs(delta))} vs prior.`);
+      const comment = icComment(key, curV, prevV);
 
       wsIC.getCell(icr, 2).value = label;
       wsIC.getCell(icr, 3).value = withResult({ formula: curF }, curV);
@@ -906,14 +989,14 @@ function buildWorkbook(state, ExcelJS) {
       icr++;
     };
 
-    icRow(isAr ? 'إجمالي الإيرادات' : 'Total revenue', `${ISNAME}!${isCell.total_rev.cur}`, INC.revenue, `${ISNAME}!${isCell.total_rev.prev}`, INC.revenuePrev, true);
-    icRow(isAr ? 'تكلفة النشاط والمشتريات' : 'Cost of activity and purchases', `${ISNAME}!${isCell.purchases.cur}`, INC.purchases, `${ISNAME}!${isCell.purchases.prev}`, INC.prev.purchases);
-    icRow(isAr ? 'مصاريف التشغيل' : 'Operating expenses', `${ISNAME}!${isCell.op_exp.cur}`, INC.opExpenses, `${ISNAME}!${isCell.op_exp.prev}`, INC.prev.opExpenses);
-    icRow(isAr ? 'مجمل الربح / (الخسارة)' : 'Gross profit', `${ISNAME}!${isCell.gross_profit.cur}`, INC.grossProfit, `${ISNAME}!${isCell.gross_profit.prev}`, INC.prevGrossProfit, true);
-    icRow(isAr ? 'مصاريف إدارية وعمومية' : 'Administrative & general expenses', `${ISNAME}!${isCell.admin_exp.cur}`, INC.adminExpenses, `${ISNAME}!${isCell.admin_exp.prev}`, INC.prev.adminExpenses);
-    icRow(isAr ? 'مصاريف دعاية وإعلان' : 'Advertising and publicity expenses', `${ISNAME}!${isCell.advertising.cur}`, INC.advertising, `${ISNAME}!${isCell.advertising.prev}`, INC.prev.advertising);
-    icRow(isAr ? 'مصاريف تمويل' : 'Financing expenses', `${ISNAME}!${isCell.financing.cur}`, INC.financing, `${ISNAME}!${isCell.financing.prev}`, INC.prev.financing);
-    icRow(isAr ? 'صافي ربح / (خسارة) الفترة' : 'Net profit for the period', `${ISNAME}!${isCell.net_profit.cur}`, INC.netProfit, `${ISNAME}!${isCell.net_profit.prev}`, INC.prevNetProfit, true);
+    icRow(isAr ? 'إجمالي الإيرادات' : 'Total revenue', `${ISNAME}!${isCell.total_rev.cur}`, INC.revenue, `${ISNAME}!${isCell.total_rev.prev}`, INC.revenuePrev, true, 'total_rev');
+    icRow(isAr ? 'تكلفة النشاط والمشتريات' : 'Cost of activity and purchases', `${ISNAME}!${isCell.purchases.cur}`, INC.purchases, `${ISNAME}!${isCell.purchases.prev}`, INC.prev.purchases, false, 'purchases');
+    icRow(isAr ? 'مصاريف التشغيل' : 'Operating expenses', `${ISNAME}!${isCell.op_exp.cur}`, INC.opExpenses, `${ISNAME}!${isCell.op_exp.prev}`, INC.prev.opExpenses, false, 'op_exp');
+    icRow(isAr ? 'مجمل الربح / (الخسارة)' : 'Gross profit', `${ISNAME}!${isCell.gross_profit.cur}`, INC.grossProfit, `${ISNAME}!${isCell.gross_profit.prev}`, INC.prevGrossProfit, true, 'gross_profit');
+    icRow(isAr ? 'مصاريف إدارية وعمومية' : 'Administrative & general expenses', `${ISNAME}!${isCell.admin_exp.cur}`, INC.adminExpenses, `${ISNAME}!${isCell.admin_exp.prev}`, INC.prev.adminExpenses, false, 'admin_exp');
+    icRow(isAr ? 'مصاريف دعاية وإعلان' : 'Advertising and publicity expenses', `${ISNAME}!${isCell.advertising.cur}`, INC.advertising, `${ISNAME}!${isCell.advertising.prev}`, INC.prev.advertising, false, 'advertising');
+    icRow(isAr ? 'مصاريف تمويل' : 'Financing expenses', `${ISNAME}!${isCell.financing.cur}`, INC.financing, `${ISNAME}!${isCell.financing.prev}`, INC.prev.financing, false, 'financing');
+    icRow(isAr ? 'صافي ربح / (خسارة) الفترة' : 'Net profit for the period', `${ISNAME}!${isCell.net_profit.cur}`, INC.netProfit, `${ISNAME}!${isCell.net_profit.prev}`, INC.prevNetProfit, true, 'net_profit');
     icEndRow = icr - 1;
   }
 
@@ -1024,6 +1107,20 @@ function buildWorkbook(state, ExcelJS) {
   const crVal = P.sections.currentLiabilities.current ? P.sections.currentAssets.current / P.sections.currentLiabilities.current : 0;
   const revDeltaPct = INC.revenuePrev > 0 ? ((INC.revenue - INC.revenuePrev) / INC.revenuePrev) * 100 : 0;
   const eqDeltaPct = P.totalEquityPrev > 0 ? ((P.totalEquity - P.totalEquityPrev) / P.totalEquityPrev) * 100 : 0;
+  // line-level figures feeding the data-driven executive commentary
+  const bsLine = key => P.lines.find(l => l.key === key) || { cur: 0, prev: 0 };
+  const cashCur = bsLine('banks').cur || 0;
+  const overdraftCur = bsLine('overdraft').cur || 0;
+  const invReCur = bsLine('inv_re').cur || 0;
+  const invRePrev = bsLine('inv_re').prev || 0;
+  const arCur = bsLine('receivables').cur || 0;
+  const arPrev = bsLine('receivables').prev || 0;
+  const wipCur = bsLine('wip').cur || 0;
+  const loansCur = bsLine('loans_lt').cur || 0;
+  const revJump = INC.revenue - INC.revenuePrev;
+  const invReGrowth = invReCur - invRePrev;
+  const netDelta = INC.netProfit - INC.prevNetProfit;
+  const sgn = v => (v >= 0 ? '+' : '−');
 
   const kpis = [
     {
@@ -1119,15 +1216,15 @@ function buildWorkbook(state, ExcelJS) {
   wsExec.getRow(12).height = 24;
 
   const bullets = isAr ? [
-    `1. الأداء والربحية: بلغت الإيرادات الإجمالية ${fmtShortM(INC.revenue)} ريال (مقابل ${fmtShortM(INC.revenuePrev)} ريال في الفترة السابقة)، وحققت الشركة مجمل ربح ${fmtShortM(INC.grossProfit)} ريال وصافي ربح ${fmtShortM(INC.netProfit)} ريال.`,
-    `2. المركز المالي وفق معيار IAS 1: بلغ إجمالي الأصول ${fmtShortM(P.totalAssets)} ريال (متداولة ${fmtShortM(P.sections.currentAssets.current)} ريال + غير متداولة ${fmtShortM(P.sections.nonCurrentAssets.current)} ريال) مقابل إجمالي التزامات ${fmtShortM(P.totalLiabilities)} ريال وحقوق ملكية ${fmtShortM(P.totalEquity)} ريال.`,
-    `3. السيولة والرافعة البنكية: سجلت نسبة التداول ${crVal.toFixed(2)}x مقابل المعيار البنكي 1.50x، مع متابعة مستمرة لهيكل القروض طويلة الأجل والذمم المدينة لضمان كفاءة رأس المال العامل.`,
-    `4. هيكل التمويل: بلغت نسبة الالتزامات إلى الأصول ${P.totalAssets > 0 ? ((P.totalLiabilities / P.totalAssets) * 100).toFixed(1) : '0.0'}% ونسبة حقوق الملكية إلى الأصول ${P.totalAssets > 0 ? ((P.totalEquity / P.totalAssets) * 100).toFixed(1) : '0.0'}%، ما يعكس مدى اعتماد الشركة على التمويل الخارجي مقابل مواردها الذاتية.`,
+    `1. الأداء والربحية: بلغت الإيرادات الإجمالية ${fmtShortM(INC.revenue)} ريال مقابل ${fmtShortM(INC.revenuePrev)} ريال في الفترة السابقة (${sgn(revJump)}${fmtShortM(Math.abs(revJump))} ريال${INC.revenuePrev > 0 ? ` أي ${Math.abs(revDeltaPct).toFixed(1)}%` : ''})، بحركة مجمل ربح ${sgn(INC.grossProfit - INC.prevGrossProfit)}${fmtShortM(Math.abs(INC.grossProfit - INC.prevGrossProfit))} ريال (هامش ${INC.revenue > 0 ? ((INC.grossProfit / INC.revenue) * 100).toFixed(1) : '0.0'}%) وصافي ربح ${sgn(netDelta)}${fmtShortM(Math.abs(netDelta))} ريال ليبلغ ${fmtShortM(INC.netProfit)} ريال (هامش ${INC.revenue > 0 ? ((INC.netProfit / INC.revenue) * 100).toFixed(1) : '0.0'}%).`,
+    `2. المركز المالي وفق معيار IAS 1: بلغ إجمالي الأصول ${fmtShortM(P.totalAssets)} ريال (متداولة ${fmtShortM(P.sections.currentAssets.current)} ريال + غير متداولة ${fmtShortM(P.sections.nonCurrentAssets.current)} ريال${invReGrowth > 0 ? `، مدفوعة بنمو الاستثمارات العقارية ${sgn(invReGrowth)}${fmtShortM(Math.abs(invReGrowth))} ريال لتصل إلى ${fmtShortM(invReCur)} ريال` : ''}) مقابل إجمالي التزامات ${fmtShortM(P.totalLiabilities)} ريال وحقوق ملكية ${fmtShortM(P.totalEquity)} ريال (${sgn(eqDeltaPct)}${Math.abs(eqDeltaPct).toFixed(1)}%).`,
+    `3. السيولة والرافعة البنكية: سجلت نسبة التداول ${crVal.toFixed(2)}x مقابل المعيار البنكي 1.50x، بنقد وبنوك ${fmtShortM(cashCur)} ريال تغطي ${P.sections.currentLiabilities.current > 0 ? ((cashCur / P.sections.currentLiabilities.current) * 100).toFixed(1) : '0.0'}% من الخصوم المتداولة${overdraftCur > 0 ? ` مع سحب على المكشوف ${fmtShortM(overdraftCur)} ريال يُوصى بتسويته من الفائض النقدي` : ''}، وذمم مدينة ${fmtShortM(arCur)} ريال (${sgn(arCur - arPrev)}${fmtShortM(Math.abs(arCur - arPrev))} ريال) وأعمال تحت تنفيذ ${fmtShortM(wipCur)} ريال تتطلب متابعة دورانها وخدمة قروض طويلة الأجل ${fmtShortM(loansCur)} ريال.`,
+    `4. هيكل التمويل: بلغت نسبة الالتزامات إلى الأصول ${P.totalAssets > 0 ? ((P.totalLiabilities / P.totalAssets) * 100).toFixed(1) : '0.0'}% (السقف البنكي 65.0%) ونسبة حقوق الملكية إلى الأصول ${P.totalAssets > 0 ? ((P.totalEquity / P.totalAssets) * 100).toFixed(1) : '0.0'}%، ما يعكس مدى اعتماد الشركة على التمويل الخارجي مقابل مواردها الذاتية${cashCur - overdraftCur > 0 ? `؛ ويتيح الفائض النقدي الصافي ${fmtShortM(cashCur - overdraftCur)} ريال خفض الاعتماد على التمويل قصير الأجل` : ''}.`,
   ] : [
-    `1. Profitability: Total revenue reached ${fmtShortM(INC.revenue)} (vs ${fmtShortM(INC.revenuePrev)} prior), generating gross profit of ${fmtShortM(INC.grossProfit)} and net profit of ${fmtShortM(INC.netProfit)}.`,
-    `2. Financial Position (IAS 1): Total assets stand at ${fmtShortM(P.totalAssets)} against total liabilities of ${fmtShortM(P.totalLiabilities)} and total equity of ${fmtShortM(P.totalEquity)}.`,
-    `3. Liquidity & Leverage: Current ratio is ${crVal.toFixed(2)}x against the 1.50x bank benchmark.`,
-    `4. Funding Structure: Liabilities represent ${P.totalAssets > 0 ? ((P.totalLiabilities / P.totalAssets) * 100).toFixed(1) : '0.0'}% of total assets versus ${P.totalAssets > 0 ? ((P.totalEquity / P.totalAssets) * 100).toFixed(1) : '0.0'}% funded by equity.`,
+    `1. Profitability: Total revenue reached ${fmtShortM(INC.revenue)} vs ${fmtShortM(INC.revenuePrev)} prior (${sgn(revJump)}${fmtShortM(Math.abs(revJump))}${INC.revenuePrev > 0 ? `, ${Math.abs(revDeltaPct).toFixed(1)}%` : ''}), with gross profit moving ${sgn(INC.grossProfit - INC.prevGrossProfit)}${fmtShortM(Math.abs(INC.grossProfit - INC.prevGrossProfit))} (margin ${INC.revenue > 0 ? ((INC.grossProfit / INC.revenue) * 100).toFixed(1) : '0.0'}%) and net profit ${sgn(netDelta)}${fmtShortM(Math.abs(netDelta))} to ${fmtShortM(INC.netProfit)} (margin ${INC.revenue > 0 ? ((INC.netProfit / INC.revenue) * 100).toFixed(1) : '0.0'}%).`,
+    `2. Financial Position (IAS 1): Total assets stand at ${fmtShortM(P.totalAssets)} (current ${fmtShortM(P.sections.currentAssets.current)} + non-current ${fmtShortM(P.sections.nonCurrentAssets.current)}${invReGrowth > 0 ? `, driven by investment-property growth of ${sgn(invReGrowth)}${fmtShortM(Math.abs(invReGrowth))} to ${fmtShortM(invReCur)}` : ''}) against total liabilities of ${fmtShortM(P.totalLiabilities)} and total equity of ${fmtShortM(P.totalEquity)} (${sgn(eqDeltaPct)}${Math.abs(eqDeltaPct).toFixed(1)}%).`,
+    `3. Liquidity & Leverage: Current ratio is ${crVal.toFixed(2)}x against the 1.50x bank benchmark, with cash & banks of ${fmtShortM(cashCur)} covering ${P.sections.currentLiabilities.current > 0 ? ((cashCur / P.sections.currentLiabilities.current) * 100).toFixed(1) : '0.0'}% of current liabilities${overdraftCur > 0 ? ` and a ${fmtShortM(overdraftCur)} overdraft recommended for settlement from excess cash` : ''}; receivables of ${fmtShortM(arCur)} (${sgn(arCur - arPrev)}${fmtShortM(Math.abs(arCur - arPrev))}) and WIP of ${fmtShortM(wipCur)} need turnover monitoring, alongside ${fmtShortM(loansCur)} of long-term loan service.`,
+    `4. Funding Structure: Liabilities represent ${P.totalAssets > 0 ? ((P.totalLiabilities / P.totalAssets) * 100).toFixed(1) : '0.0'}% of total assets (65.0% bank ceiling) versus ${P.totalAssets > 0 ? ((P.totalEquity / P.totalAssets) * 100).toFixed(1) : '0.0'}% funded by equity${cashCur - overdraftCur > 0 ? `; net excess cash of ${fmtShortM(cashCur - overdraftCur)} allows reducing short-term funding reliance` : ''}.`,
   ];
   bullets.forEach((txt, idx) => {
     const rr = 13 + idx;

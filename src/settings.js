@@ -7,6 +7,7 @@ const DEFAULT_SETTINGS = {
     current_ratio: 1.5,
     quick_ratio: 1.0,
     cash_ratio: 0.2,
+    wip_turnover: 0.5,
     debt_to_equity: 2.0,
     gross_margin: 0.25,
     net_margin: 0.05,
