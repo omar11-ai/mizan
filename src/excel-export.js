@@ -78,23 +78,25 @@ const CELL_BORDER = {
 
 function buildWorkbook(state, ExcelJS) {
   const wb = new ExcelJS.Workbook();
-  const isAr = state.lang !== 'en';
+  const lang = state.lang === 'en' ? 'en' : 'ar';
+  const isEn = lang === 'en';
+  const isAr = !isEn;
   const tb = state.tb;
   const moneyFmt = '#,##0.00;[Red]-#,##0.00';
 
   const N = {
     exec: isAr ? 'الملخص التنفيذي' : 'Executive Summary',
-    bs: isAr ? 'المركز المالي' : 'Position',
-    is: isAr ? 'قائمة الدخل' : 'Income',
+    bs: isAr ? 'المركز المالي' : 'Financial Position',
+    is: isAr ? 'قائمة الدخل' : 'Income Statement',
     eq: isAr ? 'التغيرات في حقوق الملكية' : 'Changes in Equity',
     cf: isAr ? 'التدفقات النقدية' : 'Cash Flows',
-    ratios: isAr ? 'النسب المالية' : 'Ratios',
+    ratios: isAr ? 'النسب المالية' : 'Financial Ratios',
     pc: isAr ? 'مقارنة المركز المالي' : 'Position Comparison',
-    ic: isAr ? 'مقارنة الإيرادات والمصاريف' : 'Revenue & Expenses Comparison',
+    ic: isAr ? 'مقارنة الإيرادات والمصاريف' : 'Income Comparison',
     notes: isAr ? 'الإيضاحات' : 'Notes',
-    tb: isAr ? 'الميزان الحالي' : 'Trial Balance',
+    tb: isAr ? 'الميزان الحالي' : 'Current TB',
     prevTb: isAr ? 'الميزان السابق' : 'Previous TB',
-    settings: isAr ? 'المعايير والإعدادات' : 'Settings',
+    settings: isAr ? 'المعايير والإعدادات' : 'Standards & Settings',
   };
 
   const periodStr = state.period || (isAr ? 'الفترة المالية المعتمدة' : 'Approved Financial Period');
@@ -114,7 +116,7 @@ function buildWorkbook(state, ExcelJS) {
   const alignNum = () => ({ horizontal: 'left', vertical: 'middle' });
 
   const setupSheet = (ws, { grid = false, landscape = false, zoom = 100 } = {}) => {
-    ws.views = [{ rightToLeft: isAr, showGridLines: grid, zoomScale: zoom }];
+    ws.views = [{ rightToLeft: !isEn, showGridLines: grid, zoomScale: zoom }];
     ws.pageSetup = {
       orientation: landscape ? 'landscape' : 'portrait',
       fitToPage: true,
@@ -829,7 +831,7 @@ function buildWorkbook(state, ExcelJS) {
                       `IF(${iPrev('total_rev')}=0,"—",${iPrev('total_expenses')}/${iPrev('total_rev')})`],
     };
     const DIRS = Object.fromEntries(ratioDefs.map(d => [d.key, d.dir]));
-    const ST = { ok: isAr ? 'سليم' : 'OK', watch: isAr ? 'متابعة' : 'Watch', issue: isAr ? 'مشكلة' : 'Issue', na: '—' };
+    const ST = { ok: isAr ? 'سليم' : 'Healthy', watch: isAr ? 'متابعة' : 'Watch', issue: isAr ? 'مشكلة' : 'Issue', na: '—' };
     let rr = 5;
     let lastSection = null;
     for (const row of state.ratios) {
@@ -890,9 +892,9 @@ function buildWorkbook(state, ExcelJS) {
     wsR.addConditionalFormatting({
       ref: `G5:G${rr - 1}`,
       rules: [
-        { type: 'cellIs', operator: 'equal', formulae: ['"سليم"'], style: { fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: 'FFDCFCE7' } }, font: { bold: true, color: { argb: 'FF166534' } } } },
-        { type: 'cellIs', operator: 'equal', formulae: ['"متابعة"'], style: { fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: 'FFFEF3C7' } }, font: { bold: true, color: { argb: 'FF92400E' } } } },
-        { type: 'cellIs', operator: 'equal', formulae: ['"مشكلة"'], style: { fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: 'FFFEE2E2' } }, font: { bold: true, color: { argb: 'FF991B1B' } } } },
+        { type: 'cellIs', operator: 'equal', formulae: [`"${ST.ok}"`], style: { fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: 'FFDCFCE7' } }, font: { bold: true, color: { argb: 'FF166534' } } } },
+        { type: 'cellIs', operator: 'equal', formulae: [`"${ST.watch}"`], style: { fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: 'FFFEF3C7' } }, font: { bold: true, color: { argb: 'FF92400E' } } } },
+        { type: 'cellIs', operator: 'equal', formulae: [`"${ST.issue}"`], style: { fill: { type: 'pattern', pattern: 'solid', bgColor: { argb: 'FFFEE2E2' } }, font: { bold: true, color: { argb: 'FF991B1B' } } } },
       ],
     });
   }
@@ -1661,9 +1663,10 @@ function auditWorkbook(wbResult) {
   };
 }
 
-async function downloadExcel(state) {
+async function downloadExcel(state, lang) {
   const ExcelJS = window.ExcelJS;
-  const result = buildWorkbook(state, ExcelJS);
+  const effectiveLang = lang === 'en' ? 'en' : 'ar';
+  const result = buildWorkbook({ ...state, lang: effectiveLang }, ExcelJS);
   const audit = auditWorkbook(result);
   if (!audit.ok) {
     throw new Error('Workbook failed formula audit: ' + audit.problems.slice(0, 3).join('; '));
@@ -1674,8 +1677,8 @@ async function downloadExcel(state) {
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   const dateStamp = (state.period || new Date().toISOString().slice(0, 10)).replace(/[\/:*?"<>|⇄\s]+/g, '-').replace(/-+/g, '-');
-  a.download = state.lang === 'en'
-    ? `MIZAN-Financial-Report-${dateStamp}.xlsx`
+  a.download = effectiveLang === 'en'
+    ? `Approved-Financial-Report-${dateStamp}.xlsx`
     : `التقرير-المالي-المعتمد-${dateStamp}.xlsx`;
   document.body.appendChild(a);
   a.click();

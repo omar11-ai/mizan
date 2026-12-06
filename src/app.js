@@ -777,7 +777,7 @@ async function main() {
   document.getElementById('btn-download').addEventListener('click', async () => {
     if (!state.tb) return;
     try {
-      await downloadExcel(state);
+      await downloadExcel(state, getLang());
     } catch (e) {
       console.error('export failed', e);
     }

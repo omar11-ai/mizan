@@ -118,7 +118,7 @@ console.log('\n[DEMO sample — synthetic, balanced]');
     sheetNames.length === 11, sheetNames.join(' | '));
   check('v8 export: executive summary first', sheetNames[0] === 'Executive Summary');
   check('v8 export: presentation sheets hide gridlines',
-    res.wb.getWorksheet('Position').views[0].showGridLines === false);
+    res.wb.getWorksheet('Financial Position').views[0].showGridLines === false);
   check('v8 export: 8 KPI value cells are live formulas on the summary',
     [5, 9].flatMap(rr2 => [2, 5, 8, 11].map(cc2 =>
       res.wb.getWorksheet('Executive Summary').getCell(rr2, cc2)))
