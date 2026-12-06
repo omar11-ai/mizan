@@ -757,18 +757,18 @@ function buildWorkbook(state, ExcelJS) {
                         `IF(${iPrev('total_rev')}=0,"—",${sPrev('receivables')}/${iPrev('total_rev')}*365)`],
       debt_to_assets: [`IF(${sRef('total_assets')}=0,"—",${sRef('total_liab')}/${sRef('total_assets')})`,
                        `IF(${sPrev('total_assets')}=0,"—",${sPrev('total_liab')}/${sPrev('total_assets')})`],
-      debt_to_equity: [`IF(${sRef('total_eq')}=0,"—",${sRef('total_liab')}/${sRef('total_eq')})`,
-                       `IF(${sPrev('total_eq')}=0,"—",${sPrev('total_liab')}/${sPrev('total_eq')})`],
-      equity_multiplier: [`IF(${sRef('total_eq')}=0,"—",${sRef('total_assets')}/${sRef('total_eq')})`,
-                          `IF(${sPrev('total_eq')}=0,"—",${sPrev('total_assets')}/${sPrev('total_eq')})`],
-      lt_debt_to_equity: [bsCell.loans_lt ? `IF(${sRef('total_eq')}=0,"—",${sRef('loans_lt')}/${sRef('total_eq')})` : null,
-                          bsCell.loans_lt ? `IF(${sPrev('total_eq')}=0,"—",${sPrev('loans_lt')}/${sPrev('total_eq')})` : null],
+      debt_to_equity: [`IF(${sRef('total_eq')}=0,"—",${sRef('total_liab')}/ABS(${sRef('total_eq')}))`,
+                       `IF(${sPrev('total_eq')}=0,"—",${sPrev('total_liab')}/ABS(${sPrev('total_eq')}))`],
+      equity_multiplier: [`IF(${sRef('total_eq')}=0,"—",${sRef('total_assets')}/ABS(${sRef('total_eq')}))`,
+                          `IF(${sPrev('total_eq')}=0,"—",${sPrev('total_assets')}/ABS(${sPrev('total_eq')}))`],
+      lt_debt_to_equity: [bsCell.loans_lt ? `IF(${sRef('total_eq')}=0,"—",${sRef('loans_lt')}/ABS(${sRef('total_eq')}))` : null,
+                          bsCell.loans_lt ? `IF(${sPrev('total_eq')}=0,"—",${sPrev('loans_lt')}/ABS(${sPrev('total_eq')}))` : null],
       gross_margin: [`IF(${iRef('total_rev')}=0,"—",${iRef('gross_profit')}/${iRef('total_rev')})`,
                      `IF(${iPrev('total_rev')}=0,"—",${iPrev('gross_profit')}/${iPrev('total_rev')})`],
       net_margin: [`IF(${iRef('total_rev')}=0,"—",${iRef('net_profit')}/${iRef('total_rev')})`,
                    `IF(${iPrev('total_rev')}=0,"—",${iPrev('net_profit')}/${iPrev('total_rev')})`],
-      roe: [`IF(${sRef('total_eq')}=0,"—",${iRef('net_profit')}/${sRef('total_eq')})`,
-            `IF(${sPrev('total_eq')}=0,"—",${iPrev('net_profit')}/${sPrev('total_eq')})`],
+      roe: [`IF(${sRef('total_eq')}=0,"—",${iRef('net_profit')}/ABS(${sRef('total_eq')}))`,
+            `IF(${sPrev('total_eq')}=0,"—",${iPrev('net_profit')}/ABS(${sPrev('total_eq')}))`],
       expense_ratio: [`IF(${iRef('total_rev')}=0,"—",${iRef('total_expenses')}/${iRef('total_rev')})`,
                       `IF(${iPrev('total_rev')}=0,"—",${iPrev('total_expenses')}/${iPrev('total_rev')})`],
     };
@@ -792,12 +792,14 @@ function buildWorkbook(state, ExcelJS) {
       wsR.getCell(rr, 4).value = f && f[0] ? withResult({ formula: f[0] }, row.actual) : (Number.isFinite(row.actual) ? row.actual : '—');
       wsR.getCell(rr, 5).value = f && f[1] ? withResult({ formula: f[1] }, row.previous) : (Number.isFinite(row.previous) ? row.previous : '—');
       wsR.getCell(rr, 6).value = withResult({ formula: `'${N.settings}'!C${benchRow[row.key]}` }, row.benchmark);
-      if (f && f[0]) {
+      // Live status formula only when JS has a real band — guarantees Excel's
+      // evaluated status never contradicts the cached text and its fill/font colors.
+      if (f && f[0] && ['ok', 'watch', 'issue'].includes(row.status)) {
         const fRef = `F${rr}`;
         const statusFx = DIRS[row.key] === 'up'
           ? `IF('${N.settings}'!C${tbBalRow}="FALSE","${ST.na}",IF(NOT(ISNUMBER(D${rr})),"${ST.na}",IF(D${rr}>=${fRef},"${ST.ok}",IF(D${rr}>=${fRef}*0.8,"${ST.watch}","${ST.issue}"))))`
           : `IF('${N.settings}'!C${tbBalRow}="FALSE","${ST.na}",IF(NOT(ISNUMBER(D${rr})),"${ST.na}",IF(D${rr}<=${fRef},"${ST.ok}",IF(D${rr}<=${fRef}*1.2,"${ST.watch}","${ST.issue}"))))`;
-        wsR.getCell(rr, 7).value = { formula: statusFx, result: ST[row.status] ?? ST.na };
+        wsR.getCell(rr, 7).value = { formula: statusFx, result: ST[row.status] };
       } else {
         wsR.getCell(rr, 7).value = ST[row.status] ?? ST.na;
       }
@@ -1407,7 +1409,7 @@ function buildSeriesChartXml(chartMode, title, catRange, seriesList, forceDir = 
 function buildDrawingXml(anchors) {
   const items = anchors.map((a, i) => `
   <xdr:oneCellAnchor>
-    <xdr:from><xdr:col>${a.col}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${a.row}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>
+    <xdr:from><xdr:col>${a.col}</xdr:col><xdr:colOff>${a.colOff ?? 0}</xdr:colOff><xdr:row>${a.row}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>
     <xdr:ext cx="${a.cx}" cy="${a.cy}"/>
     <xdr:graphicFrame macro="">
       <xdr:nvGraphicFramePr><xdr:cNvPr id="${i + 1}" name="Chart ${i + 1}"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr>
@@ -1500,10 +1502,10 @@ async function injectChartsIntoBuffer(rawBuffer, wb, meta) {
   };
 
   await attachDrawingToSheet(execSheetIndex, 1, [
-    { col: 1, row: 17, cx: 5900000, cy: 2350000 },
-    { col: 7, row: 17, cx: 6100000, cy: 2350000 },
-    { col: 1, row: 32, cx: 5900000, cy: 2450000 },
-    { col: 7, row: 32, cx: 6100000, cy: 2450000 },
+    { col: 1, colOff: 0, row: 17, cx: 7450000, cy: 2400000 },
+    { col: 7, colOff: 150000, row: 17, cx: 7450000, cy: 2400000 },
+    { col: 1, colOff: 0, row: 32, cx: 7450000, cy: 2500000 },
+    { col: 7, colOff: 150000, row: 32, cx: 7450000, cy: 2500000 },
   ], [1, 2, 3, 4]);
 
   await attachDrawingToSheet(pcSheetIndex, 2, [
