@@ -642,10 +642,11 @@ window.__mizanSetBenchmark = (key, value) => {
 };
 
 // Manual budget entry: stores targets on the current report snapshot inside
-// the active workspace (IndexedDB) and marks the source as 'manual'. Passing
-// null/empty targets clears the budget so the empty state returns.
+// the active workspace (IndexedDB) and marks the source as 'manual'. In
+// comparison mode the targets attach to the comparison's Current report.
+// Passing null/empty targets clears the budget so the empty state returns.
 window.__mizanSaveBudgetTargets = (targets) => {
-  if (!state.activeWorkspaceId || !state.rawCurrentTb || state.comparisonMode) return false;
+  if (!state.activeWorkspaceId || !(state.rawCurrentTb || state.tb)) return false;
   const clean = {};
   let real = 0;
   for (const [k, v] of Object.entries(targets || {})) {
@@ -658,10 +659,11 @@ window.__mizanSaveBudgetTargets = (targets) => {
   state.budgetTargets = hasTargets ? clean : null;
   state.budgetSource = hasTargets ? 'manual' : null;
 
+  const reportId = state.comparisonMode ? state.compareCurId : state.activeReportId;
   const vault = loadVault();
   const ws = vault.workspaces.find(w => w.id === state.activeWorkspaceId);
   if (ws) {
-    const rep = (ws.reports || []).find(r => r.id === state.activeReportId);
+    const rep = (ws.reports || []).find(r => r.id === reportId);
     if (rep) {
       rep.budgetTargets = state.budgetTargets;
       rep.budgetSource = state.budgetSource;
@@ -670,7 +672,6 @@ window.__mizanSaveBudgetTargets = (targets) => {
     }
   }
   state.activeWorkspace = ws || state.activeWorkspace;
-  renderCurrentView();
   return true;
 };
 
