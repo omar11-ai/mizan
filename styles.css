@@ -93,12 +93,7 @@ body.is-home .wrap, body.is-dashboard .wrap { max-width: none; padding: 0; margi
     radial-gradient(ellipse 58% 76% at 90% 38%, rgba(252, 252, 253, 0.99) 0%, rgba(252, 252, 253, 0.78) 56%, rgba(252, 252, 253, 0) 86%);
 }
 
-.landing-grain {
-  position: absolute; inset: 0; width: 100%; height: 100%;
-  pointer-events: none; z-index: 1; opacity: 0.18; mix-blend-mode: multiply;
-  filter: url(#mizan-grain) contrast(165%);
-}
-
+.landing-grain { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 1; opacity: 0.18; mix-blend-mode: multiply; filter: url(#mizan-grain) contrast(165%); }
 .landing-grid { position: absolute; inset: 0; pointer-events: none; z-index: 2; }
 .landing-grid .v-line { position: absolute; top: 0; bottom: 0; width: 1px; background: linear-gradient(180deg, rgba(255,255,255,0.08) 0%, rgba(255,255,255,0.28) 50%, rgba(255,255,255,0.08) 100%); }
 .landing-grid .h-line { position: absolute; left: 0; right: 0; height: 1px; background: linear-gradient(90deg, rgba(20,21,24,0.04) 0%, rgba(255,255,255,0.24) 65%, rgba(255,255,255,0.16) 100%); }
@@ -315,15 +310,86 @@ body.is-dashboard .topbar { position: fixed; width: 1px; height: 1px; overflow: 
 .nkpi-delta.neutral { color: var(--ink-soft); }
 
 /* ==========================================================================
-   5. EXACT 21ST.DEV CELL COLUMN TREND (WITH MIZAN SAND GRAIN & COLORS)
+   5. 21ST.DEV CHARTLINE — DOTTED AREA WAVE + PULSING ENDPOINT + CROSSHAIR
    ========================================================================== */
 
-.overview-flagship-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  margin-bottom: 20px;
+.cl-card {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  border-radius: 22px;
+  padding: 22px 24px 18px;
+  background: #fbf9f4;
+  background-image:
+    linear-gradient(180deg, rgba(255,255,255,.94), rgba(255,255,255,0) 45%),
+    radial-gradient(110% 75% at 100% 0%, rgba(22, 62, 154, 0.08), transparent 60%),
+    radial-gradient(90% 60% at 0% 100%, rgba(222, 92, 58, 0.06), transparent 60%);
+  box-shadow: 0 0 0 1px rgba(20,22,28,.08), 0 1px 0 #fff inset, 0 2px 4px rgba(20,22,28,.04), 0 24px 60px -28px rgba(20,22,28,.24);
 }
+.cl-card::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 1;
+  opacity: 0.14; mix-blend-mode: multiply; filter: url(#mizan-grain) contrast(170%);
+}
+.cl-head, .cl-stage, .cl-legend { position: relative; z-index: 2; }
+.cl-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 14px; }
+.cl-title-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.cl-title { font-size: 0.92rem; font-weight: 700; color: rgba(20,22,28,0.68); }
+.cl-sub-tabs { display: inline-flex; gap: 3px; padding: 3px; background: rgba(20,22,28,0.05); border-radius: 999px; }
+.cl-sub-tabs button { background: transparent; border: none; border-radius: 999px; padding: 4px 11px; font-family: inherit; font-size: 0.74rem; font-weight: 600; color: var(--muted); cursor: pointer; }
+.cl-sub-tabs button.active { background: #ffffff; color: #163E9A; box-shadow: 0 1px 3px rgba(0,0,0,0.08); }
+
+.cl-headline-row { display: flex; align-items: center; gap: 12px; margin-top: 8px; flex-wrap: wrap; }
+.cl-big-num { font-family: var(--font-mono); font-size: 1.85rem; font-weight: 700; color: #22242A; letter-spacing: -0.03em; direction: ltr; }
+.cl-delta-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 4px 10px; border-radius: 999px; font-family: var(--font-mono); font-size: 0.76rem; font-weight: 700; direction: ltr;
+}
+.cl-delta-up { background: rgba(21, 128, 61, 0.12); color: #15803d; }
+.cl-delta-down { background: rgba(185, 28, 28, 0.12); color: #b91c1c; }
+.cl-desc { font-size: 0.78rem; color: var(--muted); margin-top: 4px; }
+.cl-glyph-btn { width: 34px; height: 34px; border-radius: 50%; background: rgba(20,22,28,0.05); color: #22242A; display: grid; place-items: center; flex-shrink: 0; }
+
+.cl-stage { position: relative; width: 100%; direction: ltr; }
+.cl-svg { display: block; overflow: visible; }
+.cl-stroke { stroke-dasharray: 2000; stroke-dashoffset: 0; animation: clDraw 1.1s cubic-bezier(0.65, 0, 0.35, 1) both; }
+@keyframes clDraw { from { stroke-dashoffset: 2000; opacity: 0.2; } to { stroke-dashoffset: 0; opacity: 1; } }
+
+.cl-pulse-ring {
+  transform-box: fill-box; transform-origin: center;
+  animation: clPulse 1.8s ease-out infinite;
+}
+@keyframes clPulse {
+  0% { transform: scale(1); opacity: 0.4; }
+  100% { transform: scale(2.5); opacity: 0; }
+}
+
+.cl-tooltip {
+  position: absolute; top: 14px; transform: translateX(-50%);
+  background: rgba(255, 255, 255, 0.94); backdrop-filter: blur(12px);
+  border: 1px solid rgba(20,22,28,0.1); border-radius: 12px; padding: 9px 13px;
+  min-width: 195px; box-shadow: 0 14px 32px -12px rgba(20,22,28,0.28);
+  pointer-events: none; z-index: 15; direction: ltr;
+}
+.cl-tooltip[hidden] { display: none; }
+.cl-tt-head { font-size: 0.76rem; font-weight: 700; color: #22242A; padding-bottom: 5px; margin-bottom: 5px; border-bottom: 1px solid var(--line); }
+.cl-tt-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 0.76rem; color: var(--ink-soft); margin-top: 3px; }
+.cl-tt-row span { display: inline-flex; align-items: center; gap: 6px; }
+.cl-tt-row i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+.cl-tt-row strong { font-family: var(--font-mono); color: #22242A; }
+
+.cl-legend { display: flex; align-items: center; gap: 14px; margin-top: 12px; flex-wrap: wrap; }
+.cl-leg-btn {
+  display: inline-flex; align-items: center; gap: 7px; background: rgba(20,22,28,0.04); border: 1px solid transparent;
+  border-radius: 999px; padding: 5px 12px; font-family: inherit; font-size: 0.78rem; font-weight: 600; color: #22242A; cursor: pointer; transition: opacity 0.2s;
+}
+.cl-leg-btn i { width: 9px; height: 9px; border-radius: 3px; display: inline-block; }
+.cl-leg-btn.off { opacity: 0.38; text-decoration: line-through; }
+
+/* ==========================================================================
+   6. CELL COLUMN TREND (WITH MIZAN SAND GRAIN & COLORS)
+   ========================================================================== */
+
+.overview-flagship-stack { display: flex; flex-direction: column; gap: 20px; margin-bottom: 20px; }
 
 .cct-root {
   --cct-accent: #163e9a;
@@ -341,80 +407,40 @@ body.is-dashboard .topbar { position: fixed; width: 1px; height: 1px; overflow: 
     radial-gradient(90% 60% at 0% 100%, rgba(222, 92, 58, 0.06), transparent 60%);
   box-shadow: 0 0 0 1px rgba(20,22,28,.08), 0 1px 0 #fff inset, 0 2px 4px rgba(20,22,28,.04), 0 24px 60px -28px rgba(20,22,28,.26);
 }
-
-/* Signature MIZAN sand-grain overlay on the card */
-.cct-root::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 1;
-  opacity: 0.16;
-  mix-blend-mode: multiply;
-  filter: url(#mizan-grain) contrast(170%);
-}
+.cct-root::before { content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 1; opacity: 0.16; mix-blend-mode: multiply; filter: url(#mizan-grain) contrast(170%); }
 .cct-head, .cct-chart, .cct-tabs { position: relative; z-index: 2; }
-
 .cct-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 22px 24px 0; }
-.cct-title { font-size: 17px; font-weight: 700; letter-spacing: -.01em; display: flex; align-items: center; gap: 8px; }
+.cct-title { font-size: 17px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
 .cct-cap { font-size: 12.5px; color: rgba(20,22,28,.52); margin-top: 3px; }
 .cct-badge { font: 600 11px/1 var(--font-mono); padding: 6px 10px; border-radius: 8px; background: rgba(20,22,28,.05); color: rgba(20,22,28,.65); white-space: nowrap; }
-
 .cct-chart { display: grid; grid-template-columns: 44px minmax(0,1fr); gap: 0 10px; padding: 22px 24px 8px; direction: ltr; }
 .cct-y { position: relative; height: var(--h); }
 .cct-y > span { position: absolute; right: 0; transform: translateY(-50%); font: 500 11px/1 var(--font-mono); color: rgba(20,22,28,.42); animation: cct-tick .6s var(--cct-spring) both; }
-
 .cct-plot { position: relative; height: var(--h); display: flex; gap: 3px; outline: none; border-radius: 6px; }
 .cct-grid { position: absolute; left: 0; right: 0; height: 1px; background: repeating-linear-gradient(90deg, rgba(20,22,28,.12) 0 3px, transparent 3px 7px); pointer-events: none; }
-
 .cct-col { position: relative; flex: 1; display: flex; flex-direction: column-reverse; gap: 3px; cursor: crosshair; transition: opacity .25s; }
-.cct-cell {
-  flex: 1;
-  border-radius: 3px;
-  background: rgba(20,22,28,.055);
-  transform-origin: 50% 100%;
-  animation: var(--flip) .55s var(--cct-spring) both;
-  animation-delay: calc(var(--c) * 11ms + var(--r) * 16ms);
-  transition: background .25s;
-}
+.cct-cell { flex: 1; border-radius: 3px; background: rgba(20,22,28,.055); transform-origin: 50% 100%; animation: var(--flip) .55s var(--cct-spring) both; animation-delay: calc(var(--c) * 11ms + var(--r) * 16ms); transition: background .25s; }
 .cct-on { background: color-mix(in oklab, var(--cct-accent) 82%, #fff); }
 .cct-cap1 { background: color-mix(in oklab, var(--cct-accent) 45%, #fff); }
-
 .cct-hot .cct-col { opacity: .38; }
 .cct-hot .cct-col.cct-act { opacity: 1; }
 .cct-act .cct-on { background: var(--cct-accent); }
 .cct-act .cct-cell:not(.cct-on) { background: color-mix(in oklab, var(--cct-accent) 10%, transparent); }
-
 .cct-line { position: absolute; top: -6px; bottom: -6px; width: 0; border-left: 1px dashed rgba(20,22,28,.55); pointer-events: none; opacity: 0; transition: left .4s var(--cct-spring), opacity .2s; }
-.cct-tip {
-  position: absolute; z-index: 4; pointer-events: none; opacity: 0;
-  transform: translate(14px,-50%) scale(.92); transform-origin: 0 50%;
-  transition: left .4s var(--cct-spring), top .4s var(--cct-spring), opacity .2s, transform .35s var(--cct-spring);
-  background: #fff; border-radius: 12px; padding: 8px 12px; white-space: nowrap;
-  box-shadow: 0 0 0 1px rgba(20,22,28,.08), 0 12px 28px -10px rgba(20,22,28,.35);
-}
-.cct-flipx { transform: translate(calc(-100% - 14px),-50%) scale(.92); transform-origin: 100% 50%; }
+.cct-tip { position: absolute; z-index: 4; pointer-events: none; opacity: 0; transform: translate(14px,-50%) scale(.92); transition: left .4s var(--cct-spring), top .4s var(--cct-spring), opacity .2s, transform .35s var(--cct-spring); background: #fff; border-radius: 12px; padding: 8px 12px; white-space: nowrap; box-shadow: 0 0 0 1px rgba(20,22,28,.08), 0 12px 28px -10px rgba(20,22,28,.35); }
+.cct-flipx { transform: translate(calc(-100% - 14px),-50%) scale(.92); }
 .cct-hot .cct-tip { opacity: 1; transform: translate(14px,-50%) scale(1); }
 .cct-hot .cct-tip.cct-flipx { transform: translate(calc(-100% - 14px),-50%) scale(1); }
 .cct-hot .cct-line { opacity: 1; }
 .cct-tip-d { font-size: 11px; color: rgba(20,22,28,.5); }
 .cct-tip-v { font: 700 15px/1.1 var(--font-mono); margin-top: 3px; display: flex; align-items: center; gap: 6px; }
 .cct-tip-v i { width: 8px; height: 8px; border-radius: 2px; background: var(--cct-accent); display: inline-block; }
-
 .cct-x { position: relative; height: 28px; grid-column: 2; }
 .cct-x > span { position: absolute; top: 8px; transform: translateX(-50%); font-size: 11px; color: rgba(20,22,28,.42); }
-.cct-x > .cct-pin {
-  position: absolute; top: 4px; color: #fff; transform: translateX(-50%) scale(.8); opacity: 0;
-  font: 600 10.5px/1 var(--font-mono); background: var(--cct-ink); padding: 5px 8px; border-radius: 999px;
-  transition: left .4s var(--cct-spring), opacity .2s, transform .3s var(--cct-spring); z-index: 2; white-space: nowrap;
-}
+.cct-x > .cct-pin { position: absolute; top: 4px; color: #fff; transform: translateX(-50%) scale(.8); opacity: 0; font: 600 10.5px/1 var(--font-mono); background: var(--cct-ink); padding: 5px 8px; border-radius: 999px; transition: left .4s var(--cct-spring), opacity .2s, transform .3s var(--cct-spring); z-index: 2; white-space: nowrap; }
 .cct-hot .cct-x > .cct-pin { opacity: 1; transform: translateX(-50%) scale(1); }
-
 .cct-tabs { position: relative; display: grid; grid-template-columns: repeat(var(--n), minmax(0,1fr)); border-top: 1px solid rgba(20,22,28,.08); }
-.cct-ind {
-  position: absolute; top: -1px; inset-inline-start: 0; height: 2px; width: calc(100% / var(--n));
-  background: var(--cct-ink); transform: translateX(calc(var(--k) * -100%)); transition: transform .5s var(--cct-spring);
-}
+.cct-ind { position: absolute; top: -1px; inset-inline-start: 0; height: 2px; width: calc(100% / var(--n)); background: var(--cct-ink); transform: translateX(calc(var(--k) * -100%)); transition: transform .5s var(--cct-spring); }
 [dir="ltr"] .cct-ind { transform: translateX(calc(var(--k) * 100%)); }
 .cct-tab { appearance: none; border: 0; background: transparent; text-align: start; cursor: pointer; padding: 16px 20px 18px; font: inherit; color: inherit; position: relative; transition: background .2s; }
 .cct-tab + .cct-tab { border-inline-start: 1px solid rgba(20,22,28,.08); }
@@ -427,35 +453,22 @@ body.is-dashboard .topbar { position: fixed; width: 1px; height: 1px; overflow: 
 .cct-td { display: block; font-size: 11.5px; margin-top: 8px; color: rgba(20,22,28,.45); font-variant-numeric: tabular-nums; }
 .cct-good { color: #0f8a5a; font-weight: 600; }
 .cct-bad { color: #d1432f; font-weight: 600; }
-
 @keyframes cct-a { 0% { transform: scaleY(.15) rotateX(80deg); opacity: 0; } 100% { transform: none; opacity: 1; } }
 @keyframes cct-b { 0% { transform: scaleY(.15) rotateX(80deg); opacity: 0; } 100% { transform: none; opacity: 1; } }
 @keyframes cct-tick { 0% { transform: translateY(0); opacity: 0; } 100% { transform: translateY(-50%); opacity: 1; } }
-
-@media (max-width: 720px) {
-  .cct-tabs { grid-template-columns: repeat(2, minmax(0,1fr)); }
-  .cct-ind { display: none; }
-}
+@media (max-width: 720px) { .cct-tabs { grid-template-columns: repeat(2, minmax(0,1fr)); } .cct-ind { display: none; } }
 
 /* ==========================================================================
-   6. LIGHT-THEME DITHER DONUT CARD (21st.dev DitherDonutChart Light Variant)
+   7. LIGHT-THEME DITHER DONUT CARD & STANDARD CHARTS
    ========================================================================== */
 
 .dither-light-card {
-  position: relative;
-  overflow: hidden;
-  background: #fbf9f4;
-  background-image:
-    linear-gradient(180deg, rgba(255,255,255,.92), rgba(255,255,255,0) 42%),
-    radial-gradient(110% 70% at 0% 0%, rgba(22, 62, 154, 0.06), transparent 60%);
-  border-radius: 22px;
-  padding: 22px 24px;
+  position: relative; overflow: hidden; background: #fbf9f4;
+  background-image: linear-gradient(180deg, rgba(255,255,255,.92), rgba(255,255,255,0) 42%), radial-gradient(110% 70% at 0% 0%, rgba(22, 62, 154, 0.06), transparent 60%);
+  border-radius: 22px; padding: 22px 24px;
   box-shadow: 0 0 0 1px rgba(20,22,28,.08), 0 1px 0 #fff inset, 0 2px 4px rgba(20,22,28,.04), 0 20px 48px -26px rgba(20,22,28,.22);
 }
-.dither-light-card::before {
-  content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 1;
-  opacity: 0.14; mix-blend-mode: multiply; filter: url(#mizan-grain) contrast(170%);
-}
+.dither-light-card::before { content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 1; opacity: 0.14; mix-blend-mode: multiply; filter: url(#mizan-grain) contrast(170%); }
 .dither-light-head, .dither-light-body { position: relative; z-index: 2; }
 .dither-light-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 16px; }
 .dither-light-title-wrap { display: flex; align-items: center; gap: 10px; }
@@ -464,7 +477,7 @@ body.is-dashboard .topbar { position: fixed; width: 1px; height: 1px; overflow: 
 .dither-light-title { margin: 0; font-size: 0.96rem; font-weight: 700; color: #22242A; }
 .dither-light-sub { margin: 2px 0 0; font-size: 0.76rem; color: var(--muted); }
 .dither-light-tabs { display: inline-flex; gap: 3px; padding: 4px; background: rgba(20, 22, 28, 0.05); border: 1px solid rgba(20, 22, 28, 0.08); border-radius: 999px; }
-.dither-light-tabs button { background: transparent; border: none; border-radius: 999px; padding: 6px 14px; font-family: inherit; font-size: 0.78rem; font-weight: 600; color: var(--muted); cursor: pointer; transition: all 0.16s ease; }
+.dither-light-tabs button { background: transparent; border: none; border-radius: 999px; padding: 6px 14px; font-family: inherit; font-size: 0.78rem; font-weight: 600; color: var(--muted); cursor: pointer; }
 .dither-light-tabs button.active { background: #163E9A; color: #ffffff; }
 .dither-light-body { display: flex; align-items: center; gap: 28px; flex-wrap: wrap; }
 .dither-light-canvas-box { position: relative; width: 200px; height: 200px; flex-shrink: 0; margin: 0 auto; direction: ltr; }
@@ -473,7 +486,7 @@ body.is-dashboard .topbar { position: fixed; width: 1px; height: 1px; overflow: 
 .dither-light-readout span { font-size: 0.7rem; font-weight: 600; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dither-light-readout strong { font-family: var(--font-mono); font-size: 0.96rem; font-weight: 700; color: #22242A; margin-top: 2px; direction: ltr; }
 .dither-light-list { flex: 1; min-width: 260px; display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px; }
-.dither-light-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; border-radius: 12px; background: rgba(255, 255, 255, 0.72); border: 1px solid rgba(20, 22, 28, 0.06); cursor: pointer; transition: all 0.15s ease; }
+.dither-light-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; border-radius: 12px; background: rgba(255, 255, 255, 0.72); border: 1px solid rgba(20, 22, 28, 0.06); cursor: pointer; }
 .dither-light-row:hover, .dither-light-row.hovered { background: #ffffff; border-color: rgba(20, 22, 28, 0.2); transform: translateY(-1px); }
 .dither-light-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .dither-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
@@ -482,8 +495,6 @@ body.is-dashboard .topbar { position: fixed; width: 1px; height: 1px; overflow: 
 .dither-light-val { font-family: var(--font-mono); font-size: 0.8rem; font-weight: 600; color: var(--ink-soft); direction: ltr; }
 .dither-light-pct { font-family: var(--font-mono); font-size: 0.74rem; font-weight: 700; color: var(--muted); min-width: 34px; text-align: end; direction: ltr; }
 
-/* Standard Panel Cards & Bespoke Charts */
-.mizan-chart-defs { position: absolute; width: 0; height: 0; overflow: hidden; pointer-events: none; }
 .panel-card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 20px 22px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.02); position: relative; }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
 .panel-title { font-size: 0.84rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); text-align: start; }
@@ -535,7 +546,7 @@ body.is-dashboard .topbar { position: fixed; width: 1px; height: 1px; overflow: 
 .bar-chart-hover-tip[hidden] { display: none; }
 
 /* ==========================================================================
-   7. TABLES & BADGES
+   8. TABLES & BADGES
    ========================================================================== */
 
 .badge { display: inline-flex; align-items: center; gap: 5px; border-radius: 999px; padding: 3px 11px; font-size: 0.76rem; font-weight: 600; }

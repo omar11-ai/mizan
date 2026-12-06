@@ -1,9 +1,10 @@
-// Post-upload Calm Luxury Dashboard with Full Two-Budget Comparison Dashboard Mode.
+// Post-upload Calm Luxury Dashboard with Full Two-Budget Comparison & Interactive Visualizations.
 
 let __pixelChartMode = 'ratios';
-let __donutSideMode = 'assets'; // assets | liabilities
-let __chartTypeMode = 'donut'; // bar | hbar | wave | donut | matrix
-let __ditherDonutTab = 'assets'; // assets | liabilities | expenses
+let __donutSideMode = 'assets';
+let __overviewChartMode = 'tiles'; // tiles | wave | bar | hbar
+let __chartTypeMode = 'wave'; // wave | tiles | donut | bar | hbar | matrix
+let __ditherDonutTab = 'assets';
 let __ditherDonutChart = null;
 let __cctIdx = 0;
 let __dashSearchQuery = '';
@@ -27,6 +28,7 @@ const SVG_ICONS = {
   alert: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>',
   chevrons: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="7 15 12 20 17 15"/><polyline points="7 9 12 4 17 9"/></svg>',
   search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>',
+  trend: '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 11.5 6 7.5l3 3 5-6"/></svg>',
 };
 
 function renderAppView(state, activeTab) {
@@ -186,7 +188,7 @@ function renderComparisonSelectorBar(state) {
 }
 
 // ============================================================================
-// SIDEBAR WITH SEPARATE SINGLE BUDGETS & COMPARISON DASHBOARD MODE
+// SIDEBAR
 // ============================================================================
 
 function renderSidebar(state, activeTab, companyDisplay) {
@@ -271,7 +273,7 @@ function renderSidebar(state, activeTab, companyDisplay) {
     <aside class="dash-sidebar">
       <div class="sb-top-group">
         <div class="sb-switcher-wrap">
-          <div class="sb-company-box" id="sb-switch-ws" role="button" tabindex="0" title="${lang === 'ar' ? 'تبديل الشركة أو مساحة العمل' : 'Switch Company Workspace'}">
+          <div class="sb-company-box" id="sb-switch-ws" role="button" tabindex="0">
             <div class="sb-company-info">
               <span class="sb-brand-mini">MIZAN</span>
               <span class="sb-company-name">${escHtml(companyDisplay)}</span>
@@ -381,7 +383,7 @@ function renderMainTopbar(state, tab, companyDisplay) {
 }
 
 // ============================================================================
-// CALM & SPACIOUS OVERVIEW DASHBOARD
+// OVERVIEW DASHBOARD (With Interactive Switcher: Tiles | Wave | Columns | Horizontal)
 // ============================================================================
 
 function renderOverviewDashboard(state, companyDisplay, periodDisplay, noticeItems, comparisonSelectorBar) {
@@ -468,9 +470,41 @@ function renderOverviewDashboard(state, companyDisplay, periodDisplay, noticeIte
     </div>
   `;
 
+  // Overview Chart Mode Bar (Tiles | Dotted Wave | Columns | Horizontal)
+  const ovModes = [
+    ['tiles', lang === 'ar' ? 'مربعات الأداء' : 'Tile Matrix'],
+    ['wave', lang === 'ar' ? 'تموجات منقّطة' : 'Dotted Wave'],
+    ['bar', lang === 'ar' ? 'أعمدة رأسية' : 'Columns'],
+    ['hbar', lang === 'ar' ? 'أعمدة أفقية' : 'Horizontal'],
+  ];
+  const ovSwitcher = `
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+      <span style="font-size:0.84rem; font-weight:700; color:var(--muted);">
+        ${lang === 'ar' ? 'العرض التفاعلي للبيانات المالية' : 'INTERACTIVE VISUALIZATION'}
+      </span>
+      <div class="seg-toggle">
+        ${ovModes.map(([id, lbl]) =>
+          `<button type="button" class="${__overviewChartMode === id ? 'active' : ''}" data-ov-chart-mode="${id}">${escHtml(lbl)}</button>`
+        ).join('')}
+      </div>
+    </div>
+  `;
+
+  let primaryVisual = '';
+  if (__overviewChartMode === 'wave') {
+    primaryVisual = renderDottedWaveChart(state, 'overview-wave');
+  } else if (__overviewChartMode === 'bar') {
+    primaryVisual = renderPositionColumnsChart(state);
+  } else if (__overviewChartMode === 'hbar') {
+    primaryVisual = renderPositionHorizontalChart(state);
+  } else {
+    primaryVisual = renderCellColumnTrend(state);
+  }
+
   const chartsRow = `
     <div class="overview-flagship-stack">
-      ${renderCellColumnTrend(state)}
+      ${ovSwitcher}
+      ${primaryVisual}
       ${renderDitherDonutPanel(state)}
     </div>
   `;
@@ -496,49 +530,356 @@ function renderOverviewDashboard(state, companyDisplay, periodDisplay, noticeIte
 }
 
 // ============================================================================
-// UNIFIED STRUCTURE DONUT PANEL
+// 21ST.DEV CHARTLINE — Smooth Dotted-Area Wave Chart with Pulsing Endpoint,
+// Crosshair Tooltip, Series Toggles & Semantic Up/Down Delta Pill
 // ============================================================================
 
-const STRUCT_SLICES = [
-  { id: 'charcoal', from: '#1E293B', to: '#475569' },
-  { id: 'cobalt', from: '#163E9A', to: '#2B4FA8' },
-  { id: 'silver', from: '#94A3B8', to: '#CBD5E1' },
-  { id: 'terra', from: '#DE5C3A', to: '#E57A55' },
-  { id: 'slate', from: '#64748B', to: '#8B95A5' },
-  { id: 'silverDeep', from: '#475569', to: '#64748B' },
-];
+let __waveHiddenSeries = new Set();
+let __waveMetricTab = 'revexp'; // revexp | position
 
-const DITHER_PATTERN_IDS = ['mizan-stipple-a', 'mizan-stipple-b', 'mizan-stipple-c'];
+function getDottedWaveSeries(state) {
+  const k = state.summary.keyFigures;
+  const p = state.statements.position;
+  const inc = state.statements.income;
 
-function chartDefsSvg() {
-  const stipple = (pid, cls) => {
-    const dots = [];
-    for (let y = 0; y < 6; y++) {
-      for (let x = 0; x < 6; x++) {
-        const on = (x + y * 2) % 3 === 0;
-        if (on) dots.push(`<circle cx="${x * 2 + 1}" cy="${y * 2 + 1}" r="0.42"/>`);
-      }
-    }
-    return `<pattern id="${pid}" class="${cls}" width="12" height="12" patternUnits="userSpaceOnUse">${dots.join('')}</pattern>`;
+  if (__waveMetricTab === 'position') {
+    const secKeys = ['currentAssets', 'nonCurrentAssets', 'currentLiabilities', 'nonCurrentLiabilities', 'equity'];
+    const labels = secKeys.map(sk => (lang === 'ar' ? p.sections[sk].ar : p.sections[sk].en));
+    const curVals = secKeys.map(sk => Math.max(0, p.sections[sk].current));
+    const prevVals = secKeys.map(sk => Math.max(0, p.sections[sk].previous));
+    const deltaPct = (Number.isFinite(p.totalAssetsPrev) && Math.abs(p.totalAssetsPrev) > 0.01)
+      ? ((p.totalAssets - p.totalAssetsPrev) / Math.abs(p.totalAssetsPrev)) * 100
+      : 0;
+    return {
+      title: lang === 'ar' ? 'المركز المالي — الحالي مقابل السابق' : 'Financial Position — Current vs Prior',
+      sub: escHtml(state.period || (lang === 'ar' ? 'تحليل مقارن للبنود' : 'Comparative Ledger')),
+      headline: fmtAmount(k.totalAssets),
+      delta: deltaPct,
+      higherIsBetter: true,
+      labels,
+      series: [
+        { key: 'cur', label: lang === 'ar' ? 'الفترة الحالية' : 'Current Period', color: '#163E9A', values: curVals },
+        { key: 'prev', label: lang === 'ar' ? 'الفترة السابقة' : 'Prior Period', color: '#DE5C3A', values: prevVals },
+      ],
+    };
+  }
+
+  // Default: Revenue & Expenses multi-step flow across key P&L milestones
+  const rows = [
+    { lbl: lang === 'ar' ? 'إيراد النشاط' : 'Operating Rev', cur: Math.max(0, inc.lines.find(l => l.key === 'revenue')?.cur || 0), prev: Math.max(0, inc.lines.find(l => l.key === 'revenue')?.prev || 0) },
+    { lbl: lang === 'ar' ? 'إجمالي الإيرادات' : 'Total Revenue', cur: Math.max(0, inc.revenue), prev: Math.max(0, inc.revenuePrev) },
+    { lbl: lang === 'ar' ? 'مجمل الربح' : 'Gross Profit', cur: Math.max(0, inc.grossProfit), prev: Math.max(0, inc.prevGrossProfit) },
+    { lbl: lang === 'ar' ? 'التكاليف المباشرة' : 'Direct Costs', cur: Math.max(0, inc.directCosts), prev: Math.max(0, inc.prevDirectCosts) },
+    { lbl: lang === 'ar' ? 'المصاريف الإدارية' : 'Admin & Mktg', cur: Math.max(0, inc.belowGross), prev: Math.max(0, inc.prevBelowGross) },
+    { lbl: lang === 'ar' ? 'صافي الربح' : 'Net Profit', cur: Math.max(0, inc.netProfit), prev: Math.max(0, inc.prevNetProfit) },
+  ];
+  const deltaPct = (Number.isFinite(inc.revenuePrev) && Math.abs(inc.revenuePrev) > 0.01)
+    ? ((inc.revenue - inc.revenuePrev) / Math.abs(inc.revenuePrev)) * 100
+    : (inc.revenue > 0 ? 100 : 0);
+
+  return {
+    title: lang === 'ar' ? 'منحنى الإيرادات والتكاليف والأرباح' : 'Revenue, Costs & Profit Flow',
+    sub: escHtml(state.period || (lang === 'ar' ? 'التحليل المرحلي للقائمة' : 'Income Statement Trajectory')),
+    headline: fmtAmount(k.revenue),
+    delta: deltaPct,
+    higherIsBetter: true,
+    labels: rows.map(r => r.lbl),
+    series: [
+      { key: 'cur', label: lang === 'ar' ? 'الفترة الحالية' : 'Current Period', color: '#163E9A', values: rows.map(r => r.cur) },
+      { key: 'prev', label: lang === 'ar' ? 'الفترة السابقة' : 'Prior Period', color: '#DE5C3A', values: rows.map(r => r.prev) },
+    ],
   };
-  const grad = (gid, from, to) =>
-    `<linearGradient id="${gid}" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="${from}"/><stop offset="100%" stop-color="${to}"/></linearGradient>`;
-  const grads = STRUCT_SLICES.map(s => grad('mizan-grad-' + s.id, s.from, s.to)).join('');
+}
+
+function buildSmoothSvgPath(pts) {
+  if (!pts.length) return '';
+  if (pts.length === 1) return `M ${pts[0][0]},${pts[0][1]}`;
+  let d = `M ${pts[0][0].toFixed(2)},${pts[0][1].toFixed(2)}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[Math.min(pts.length - 1, i + 2)];
+    const cp1x = p1[0] + (p2[0] - p0[0]) / 6;
+    const cp1y = p1[1] + (p2[1] - p0[1]) / 6;
+    const cp2x = p2[0] - (p3[0] - p1[0]) / 6;
+    const cp2y = p2[1] - (p3[1] - p1[1]) / 6;
+    d += ` C ${cp1x.toFixed(2)},${cp1y.toFixed(2)} ${cp2x.toFixed(2)},${cp2y.toFixed(2)} ${p2[0].toFixed(2)},${p2[1].toFixed(2)}`;
+  }
+  return d;
+}
+
+function renderDottedWaveChart(state, uid = 'wave1') {
+  const cfg = getDottedWaveSeries(state);
+  const visibleSeries = cfg.series.filter(s => !__waveHiddenSeries.has(s.key));
+  const activeSeries = visibleSeries.length ? visibleSeries : cfg.series;
+  const allVals = activeSeries.flatMap(s => s.values);
+  const top = cctNiceMax(Math.max(1, ...allVals));
+  const n = cfg.labels.length;
+
+  const W = 820, H = 225, padL = 54, padR = 24, padT = 16, padB = 30;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const xAt = i => padL + (n <= 1 ? plotW / 2 : (i / (n - 1)) * plotW);
+  const yAt = v => padT + (1 - Math.max(0, v) / top) * plotH;
+  const baseY = padT + plotH;
+
+  const ticks = [1, 0.75, 0.5, 0.25, 0];
+  const gridSvg = ticks.map(f => {
+    const y = yAt(top * f);
+    return `
+      <line x1="${padL}" x2="${W - padR}" y1="${y}" y2="${y}" stroke="rgba(20,22,28,0.09)" stroke-dasharray="3 4" />
+      <text x="${padL - 10}" y="${y}" text-anchor="end" dominant-baseline="middle" font-size="11" fill="rgba(20,22,28,0.48)" class="num">${formatCompactAxis(top * f)}</text>
+    `;
+  }).join('');
+
+  const xLabelsSvg = cfg.labels.map((lbl, i) => `
+    <text x="${xAt(i)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="rgba(20,22,28,0.55)">${escHtml(lbl.slice(0, 14))}</text>
+  `).join('');
+
+  const patternsSvg = cfg.series.map((s, idx) => `
+    <pattern id="${uid}-dots-${idx}" width="5" height="5" patternUnits="userSpaceOnUse">
+      <circle cx="1.3" cy="1.3" r="1.1" fill="${s.color}" fill-opacity="0.72" />
+      <circle cx="3.8" cy="3.8" r="1.1" fill="${s.color}" fill-opacity="0.72" />
+    </pattern>
+  `).join('');
+
+  const seriesSvg = cfg.series.map((s, idx) => {
+    if (__waveHiddenSeries.has(s.key)) return '';
+    const pts = s.values.map((v, i) => [xAt(i), yAt(v)]);
+    const lineD = buildSmoothSvgPath(pts);
+    const areaD = `${lineD} L ${pts[pts.length - 1][0].toFixed(2)},${baseY} L ${pts[0][0].toFixed(2)},${baseY} Z`;
+    const lastPt = pts[pts.length - 1];
+    return `
+      <path d="${areaD}" fill="url(#${uid}-dots-${idx})" opacity="${idx === 0 ? '0.68' : '0.32'}" />
+      <path class="cl-stroke" d="${lineD}" fill="none" stroke="${s.color}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />
+      ${idx === 0 && lastPt ? `
+        <g class="cl-pulse-wrap" transform="translate(${lastPt[0].toFixed(2)}, ${lastPt[1].toFixed(2)})">
+          <circle class="cl-pulse-ring" r="7" fill="${s.color}" />
+          <circle r="7.5" fill="#fbf9f4" />
+          <circle r="4.5" fill="${s.color}" />
+        </g>
+      ` : ''}
+    `;
+  }).join('');
+
+  const hitZonesSvg = cfg.labels.map((lbl, i) => {
+    const colW = plotW / Math.max(1, n);
+    const x = xAt(i) - colW / 2;
+    const curV = cfg.series[0]?.values[i] ?? 0;
+    const prevV = cfg.series[1]?.values[i] ?? 0;
+    return `<rect class="cl-hit-col" x="${x}" y="${padT}" width="${colW}" height="${plotH}" fill="transparent"
+      data-cl-idx="${i}" data-cl-x="${xAt(i)}" data-cl-y="${yAt(curV)}"
+      data-cl-title="${escAttr(lbl)}"
+      data-cl-cur="${escAttr(fmtAmount(curV))}"
+      data-cl-prev="${escAttr(fmtAmount(prevV))}" />`;
+  }).join('');
+
+  const isUp = cfg.delta >= 0;
+  const deltaCls = isUp ? 'cl-delta-up' : 'cl-delta-down';
+  const deltaArrow = isUp ? '▲' : '▼';
+
   return `
-    <svg class="mizan-chart-defs" width="0" height="0" aria-hidden="true" focusable="false">
-      <defs>
-        ${stipple('mizan-stipple-a', 'stipple-dark')}
-        ${stipple('mizan-stipple-b', 'stipple-light')}
-        ${stipple('mizan-stipple-c', 'stipple-mid')}
-        ${grads}
-        <linearGradient id="mizan-grad-charcoalbar" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#1E293B"/><stop offset="100%" stop-color="#475569"/></linearGradient>
-        <linearGradient id="mizan-grad-silverbar" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#94A3B8"/><stop offset="100%" stop-color="#CBD5E1"/></linearGradient>
-        <linearGradient id="mizan-grad-cobaltwave" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#163E9A"/><stop offset="100%" stop-color="#2B4FA8"/></linearGradient>
-        <linearGradient id="mizan-grad-terrawave" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="#DE5C3A"/><stop offset="100%" stop-color="#E57A55"/></linearGradient>
-      </defs>
-    </svg>
+    <div class="cl-card" id="${uid}-card">
+      <div class="cl-head">
+        <div>
+          <div class="cl-title-row">
+            <span class="cl-title">${escHtml(cfg.title)}</span>
+            <div class="cl-sub-tabs">
+              <button type="button" class="${__waveMetricTab === 'revexp' ? 'active' : ''}" data-wave-tab="revexp">${lang === 'ar' ? 'الإيرادات والأرباح' : 'Revenue & Profit'}</button>
+              <button type="button" class="${__waveMetricTab === 'position' ? 'active' : ''}" data-wave-tab="position">${lang === 'ar' ? 'المركز المالي' : 'Position'}</button>
+            </div>
+          </div>
+          <div class="cl-headline-row">
+            <strong class="cl-big-num">${escHtml(cfg.headline)}</strong>
+            <span class="cl-delta-pill ${deltaCls}">${deltaArrow} ${Math.abs(cfg.delta).toFixed(1)}%</span>
+          </div>
+          <div class="cl-desc">${cfg.sub}</div>
+        </div>
+        <div class="cl-glyph-btn" aria-hidden="true">${SVG_ICONS.trend}</div>
+      </div>
+
+      <div class="cl-stage" id="${uid}-stage">
+        <svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" preserveAspectRatio="none" class="cl-svg">
+          <defs>${patternsSvg}</defs>
+          ${gridSvg}
+          ${xLabelsSvg}
+          ${seriesSvg}
+          <line id="${uid}-crosshair" x1="0" x2="0" y1="${padT}" y2="${baseY}" stroke="#22242A" stroke-opacity="0.3" stroke-dasharray="3 3" hidden />
+          <circle id="${uid}-dot-cur" r="5" fill="#163E9A" stroke="#fbf9f4" stroke-width="2.5" hidden />
+          ${hitZonesSvg}
+        </svg>
+
+        <div class="cl-tooltip" id="${uid}-tip" hidden>
+          <div class="cl-tt-head" id="${uid}-tt-title"></div>
+          <div class="cl-tt-row">
+            <span><i style="background:#163E9A"></i>${escHtml(cfg.series[0].label)}</span>
+            <strong id="${uid}-tt-cur"></strong>
+          </div>
+          <div class="cl-tt-row">
+            <span><i style="background:#DE5C3A"></i>${escHtml(cfg.series[1].label)}</span>
+            <strong id="${uid}-tt-prev"></strong>
+          </div>
+        </div>
+      </div>
+
+      <div class="cl-legend">
+        ${cfg.series.map(s => {
+          const isOff = __waveHiddenSeries.has(s.key);
+          return `
+            <button type="button" class="cl-leg-btn${isOff ? ' off' : ''}" data-wave-series="${s.key}">
+              <i style="background:${s.color}"></i>
+              <span>${escHtml(s.label)}</span>
+            </button>
+          `;
+        }).join('')}
+      </div>
+    </div>
   `;
 }
+
+function wireDottedWaveChart(app, state, uid = 'wave1') {
+  const card = document.getElementById(`${uid}-card`);
+  if (!card) return;
+  const stage = document.getElementById(`${uid}-stage`);
+  const tip = document.getElementById(`${uid}-tip`);
+  const ttTitle = document.getElementById(`${uid}-tt-title`);
+  const ttCur = document.getElementById(`${uid}-tt-cur`);
+  const ttPrev = document.getElementById(`${uid}-tt-prev`);
+  const crosshair = document.getElementById(`${uid}-crosshair`);
+  const dotCur = document.getElementById(`${uid}-dot-cur`);
+
+  card.querySelectorAll('.cl-hit-col').forEach(rect => {
+    rect.addEventListener('mouseenter', () => {
+      const cx = parseFloat(rect.dataset.clX || '0');
+      const cy = parseFloat(rect.dataset.clY || '0');
+      if (crosshair) {
+        crosshair.setAttribute('x1', cx);
+        crosshair.setAttribute('x2', cx);
+        crosshair.removeAttribute('hidden');
+      }
+      if (dotCur && !__waveHiddenSeries.has('cur')) {
+        dotCur.setAttribute('cx', cx);
+        dotCur.setAttribute('cy', cy);
+        dotCur.removeAttribute('hidden');
+      }
+      if (tip) {
+        ttTitle.textContent = rect.dataset.clTitle || '';
+        ttCur.textContent = rect.dataset.clCur || '';
+        ttPrev.textContent = rect.dataset.clPrev || '';
+        const pctX = (cx / 820) * 100;
+        tip.style.left = `clamp(90px, ${pctX}%, calc(100% - 90px))`;
+        tip.hidden = false;
+      }
+    });
+  });
+
+  stage?.addEventListener('mouseleave', () => {
+    if (tip) tip.hidden = true;
+    crosshair?.setAttribute('hidden', 'true');
+    dotCur?.setAttribute('hidden', 'true');
+  });
+
+  card.querySelectorAll('[data-wave-tab]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      __waveMetricTab = btn.dataset.waveTab;
+      renderAppView(state, state.activeTab);
+    });
+  });
+
+  card.querySelectorAll('[data-wave-series]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const k = btn.dataset.waveSeries;
+      if (__waveHiddenSeries.has(k)) __waveHiddenSeries.delete(k);
+      else __waveHiddenSeries.add(k);
+      renderAppView(state, state.activeTab);
+    });
+  });
+}
+
+// ============================================================================
+// POSITION COLUMNS & HORIZONTAL CHARTS (Shared across Overview & Charts Tab)
+// ============================================================================
+
+function renderPositionColumnsChart(state) {
+  const p = state.statements.position;
+  const secKeys = ['currentAssets', 'nonCurrentAssets', 'currentLiabilities', 'nonCurrentLiabilities', 'equity'];
+  const secs = secKeys.map(kk => p.sections[kk]);
+  const maxVal = Math.max(...secs.map(s => Math.max(Math.abs(s.current), Math.abs(s.previous))), 1);
+  const items = secs.map((s, i) => ({
+    label: lang === 'ar' ? s.ar : s.en,
+    curPct: Math.max(3, Math.round(Math.abs(s.current) / maxVal * 100)),
+    prevPct: Math.max(3, Math.round(Math.abs(s.previous) / maxVal * 100)),
+    cur: s.current, prev: s.previous, i,
+  }));
+  return `
+    <div class="panel-card">
+      <div class="panel-head">
+        <span class="panel-title">${lang === 'ar' ? 'بنود المركز المالي — الحالي مقابل السابق' : 'POSITION LINES — CURRENT VS PREVIOUS'}</span>
+        <div class="chart-legend">
+          <span class="legend-item"><i class="legend-sq" style="background:#163E9A;"></i>${lang === 'ar' ? 'الحالي' : 'CURRENT'}</span>
+          <span class="legend-item"><i class="legend-sq gray"></i>${lang === 'ar' ? 'السابق' : 'PREVIOUS'}</span>
+        </div>
+      </div>
+      <div class="bar-chart-hover-tip" id="bar-chart-tip" hidden>
+        <div class="bar-tip-title" id="bar-tip-title"></div>
+        <div class="bar-tip-rows">
+          <span class="bar-tip-amount" id="bar-tip-amount"></span>
+          <span class="bar-tip-pct" id="bar-tip-pct"></span>
+        </div>
+      </div>
+      <div class="thin-bars-wrap" style="display:grid; grid-template-columns:repeat(5,1fr); gap:18px; align-items:end; height:240px; padding-top:10px;">
+        ${items.map(it => `
+          <div style="display:flex; flex-direction:column; align-items:center; gap:6px; height:100%; justify-content:flex-end;">
+            <div style="display:flex; gap:6px; align-items:flex-end; height:100%; width:100%; justify-content:center;">
+              <div class="bar-cell silver" style="width:26%; height:${it.prevPct}%;" data-bar-label="${escAttr(it.label)}" data-bar-val="${escAttr(fmtAmount(it.prev))}" data-bar-pct="${it.prevPct}" data-bar-kind="prev"></div>
+              <div class="bar-cell cobalt" style="width:26%; height:${it.curPct}%;" data-bar-label="${escAttr(it.label)}" data-bar-val="${escAttr(fmtAmount(it.cur))}" data-bar-pct="${it.curPct}" data-bar-kind="cur"></div>
+            </div>
+            <span style="font-size:0.74rem; color:var(--muted); white-space:nowrap;">${escHtml(it.label)}</span>
+          </div>`).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function renderPositionHorizontalChart(state) {
+  const p = state.statements.position;
+  const secKeys = ['currentAssets', 'nonCurrentAssets', 'currentLiabilities', 'nonCurrentLiabilities', 'equity'];
+  const secs = secKeys.map(kk => p.sections[kk]);
+  const maxVal = Math.max(...secs.map(s => Math.max(Math.abs(s.current), Math.abs(s.previous))), 1);
+  const items = secs.map((s, i) => ({
+    label: lang === 'ar' ? s.ar : s.en,
+    curPct: Math.max(3, Math.round(Math.abs(s.current) / maxVal * 100)),
+    prevPct: Math.max(3, Math.round(Math.abs(s.previous) / maxVal * 100)),
+    cur: s.current, prev: s.previous, i,
+  }));
+  return `
+    <div class="panel-card">
+      <div class="panel-head">
+        <span class="panel-title">${lang === 'ar' ? 'بنود المركز المالي (أفقي) — الحالي مقابل السابق' : 'POSITION LINES (HORIZONTAL)'}</span>
+        <div class="chart-legend">
+          <span class="legend-item"><i class="legend-sq dark"></i>${lang === 'ar' ? 'الحالي' : 'CURRENT'}</span>
+          <span class="legend-item"><i class="legend-sq gray"></i>${lang === 'ar' ? 'السابق' : 'PREVIOUS'}</span>
+        </div>
+      </div>
+      <div class="hbar-list" style="padding-top:8px;">
+        ${items.map(it => `
+          <div class="hbar-item">
+            <div class="hbar-top">
+              <span>${escHtml(it.label)}</span>
+              <strong>${fmtAmount(it.cur)} <span style="color:var(--muted); font-weight:400;">/ ${fmtAmount(it.prev)}</span></strong>
+            </div>
+            <div class="hbar-track"><div class="hbar-fill hbar-grad-charcoal" style="width:${it.curPct}%;"></div></div>
+            <div class="hbar-track" style="height:7px; margin-top:-2px;"><div class="hbar-fill hbar-grad-silver" style="width:${it.prevPct}%;"></div></div>
+          </div>`).join('')}
+      </div>
+    </div>
+  `;
+}
+
+// ============================================================================
+// STRUCTURE DONUT DATA & CANVAS DITHER DONUT
+// ============================================================================
 
 function structureDonutData(state, which) {
   const p = state.statements.position;
@@ -564,10 +905,6 @@ function structureDonutData(state, which) {
     items: [...lines.map(l => ({ label: lang === 'ar' ? l.ar : l.en, val: l.cur })), ...eqItems],
   };
 }
-
-// ============================================================================
-// DITHER DONUT (HTML5 Canvas) — Light MIZAN Palette + Grain Texture
-// ============================================================================
 
 const DITHER_DONUT_COLORS = ['#22242A', '#163E9A', '#DE5C3A', '#475569', '#64748B', '#94A3B8'];
 
@@ -918,14 +1255,11 @@ function getCctMetrics(state) {
   const p = state.statements.position;
   const inc = state.statements.income;
 
-  // Build dense 36-column ledger distributions from real leaf accounts so the
-  // matrix renders the exact rich multi-column silhouette from 21st.dev
   const buildDenseCols = (leaves, fallbackLines) => {
     const raw = (leaves && leaves.length >= 6)
       ? leaves.slice(0, 42).map(l => ({ label: `${l.code} ${l.name}`, val: Math.abs(l.balance || l.cur || 0) })).filter(x => x.val > 0)
       : fallbackLines.map(l => ({ label: lang === 'ar' ? l.ar : l.en, val: Math.abs(l.cur || l.actual || 0) }));
     if (raw.length >= 24) return raw;
-    // Expand items smoothly across 36 columns so the ledger grid looks crisp and balanced
     const out = [];
     const target = 36;
     for (let i = 0; i < target; i++) {
@@ -1136,34 +1470,16 @@ function formatCompactAxis(v) {
 
 function shortRatioTitle(r) {
   const mapAr = {
-    current_ratio: 'التداول',
-    quick_ratio: 'السريعة',
-    cash_ratio: 'النقدية',
-    wip_turnover: 'دوران المخزون',
-    collection_days: 'التحصيل',
-    debt_to_assets: 'الديون/الأصول',
-    debt_to_equity: 'المديونية',
-    equity_multiplier: 'المضاعف',
-    lt_debt_to_equity: 'القروض/الملكية',
-    gross_margin: 'مجمل الربح',
-    net_margin: 'صافي الربح',
-    roe: 'العائد للملكية',
-    expense_ratio: 'المصاريف',
+    current_ratio: 'التداول', quick_ratio: 'السريعة', cash_ratio: 'النقدية',
+    wip_turnover: 'دوران المخزون', collection_days: 'التحصيل', debt_to_assets: 'الديون/الأصول',
+    debt_to_equity: 'المديونية', equity_multiplier: 'المضاعف', lt_debt_to_equity: 'القروض/الملكية',
+    gross_margin: 'مجمل الربح', net_margin: 'صافي الربح', roe: 'العائد للملكية', expense_ratio: 'المصاريف',
   };
   const mapEn = {
-    current_ratio: 'Current',
-    quick_ratio: 'Quick',
-    cash_ratio: 'Cash',
-    wip_turnover: 'Turnover',
-    collection_days: 'Days',
-    debt_to_assets: 'Debt/Ast',
-    debt_to_equity: 'Debt/Eq',
-    equity_multiplier: 'Eq.Mult',
-    lt_debt_to_equity: 'LT/Eq',
-    gross_margin: 'Gross %',
-    net_margin: 'Net %',
-    roe: 'ROE %',
-    expense_ratio: 'Exp %',
+    current_ratio: 'Current', quick_ratio: 'Quick', cash_ratio: 'Cash',
+    wip_turnover: 'Turnover', collection_days: 'Days', debt_to_assets: 'Debt/Ast',
+    debt_to_equity: 'Debt/Eq', equity_multiplier: 'Eq.Mult', lt_debt_to_equity: 'LT/Eq',
+    gross_margin: 'Gross %', net_margin: 'Net %', roe: 'ROE %', expense_ratio: 'Exp %',
   };
   return (lang === 'ar' ? mapAr[r.key] : mapEn[r.key]) || (lang === 'ar' ? r.ar : r.en);
 }
@@ -1180,20 +1496,14 @@ function getPixelSeries(state, mode) {
       yLabels: ['200%', '150%', '100%', '50%', '0%'],
       items: valid.map(r => {
         const multipleOfBench = Math.max(0, r.actual) / r.benchmark;
-        const benchRatio = 0.5;
-        const actualRatio = Math.min(1, Math.max(0.05, multipleOfBench * 0.5));
         return {
-          label: shortRatioTitle(r),
-          fullLabel: lang === 'ar' ? r.ar : r.en,
-          benchRatio,
-          actualRatio,
-          benchFmt: fmtRatio(r.benchmark, r.fmt),
-          actualFmt: `${fmtRatio(r.actual, r.fmt)} (${Math.round(multipleOfBench * 100)}%)`,
+          label: shortRatioTitle(r), fullLabel: lang === 'ar' ? r.ar : r.en,
+          benchRatio: 0.5, actualRatio: Math.min(1, Math.max(0.05, multipleOfBench * 0.5)),
+          benchFmt: fmtRatio(r.benchmark, r.fmt), actualFmt: `${fmtRatio(r.actual, r.fmt)} (${Math.round(multipleOfBench * 100)}%)`,
         };
       }),
     };
   }
-
   if (mode === 'revexp') {
     const lines = state.statements.income.lines.filter(l => Math.abs(l.cur) > 0.005 || Math.abs(l.prev) > 0.005).slice(0, 7);
     const maxVal = Math.max(...lines.map(l => Math.max(Math.abs(l.cur), Math.abs(l.prev))), 1);
@@ -1205,16 +1515,13 @@ function getPixelSeries(state, mode) {
       legendActual: lang === 'ar' ? 'الفترة الحالية' : 'CURRENT PERIOD',
       yLabels: [formatCompactAxis(maxVal), formatCompactAxis(maxVal * 0.75), formatCompactAxis(maxVal * 0.5), formatCompactAxis(maxVal * 0.25), '0'],
       items: lines.map(l => ({
-        label: (lang === 'ar' ? l.ar : l.en).slice(0, 12),
-        fullLabel: lang === 'ar' ? l.ar : l.en,
+        label: (lang === 'ar' ? l.ar : l.en).slice(0, 12), fullLabel: lang === 'ar' ? l.ar : l.en,
         benchRatio: Math.abs(l.prev) > 0 ? Math.min(1, Math.max(0.05, Math.abs(l.prev) / maxVal)) : 0,
         actualRatio: Math.abs(l.cur) > 0 ? Math.min(1, Math.max(0.05, Math.abs(l.cur) / maxVal)) : 0,
-        benchFmt: fmtAmount(l.prev),
-        actualFmt: fmtAmount(l.cur),
+        benchFmt: fmtAmount(l.prev), actualFmt: fmtAmount(l.cur),
       })),
     };
   }
-
   const secKeys = ['currentAssets', 'nonCurrentAssets', 'currentLiabilities', 'nonCurrentLiabilities', 'equity'];
   const secs = secKeys.map(k => state.statements.position.sections[k]);
   const maxVal = Math.max(...secs.map(s => Math.max(Math.abs(s.current), Math.abs(s.previous))), 1);
@@ -1226,12 +1533,10 @@ function getPixelSeries(state, mode) {
     legendActual: lang === 'ar' ? 'الفترة الحالية' : 'CURRENT PERIOD',
     yLabels: [formatCompactAxis(maxVal), formatCompactAxis(maxVal * 0.75), formatCompactAxis(maxVal * 0.5), formatCompactAxis(maxVal * 0.25), '0'],
     items: secs.map(s => ({
-      label: (lang === 'ar' ? s.ar : s.en).slice(0, 13),
-      fullLabel: lang === 'ar' ? s.ar : s.en,
+      label: (lang === 'ar' ? s.ar : s.en).slice(0, 13), fullLabel: lang === 'ar' ? s.ar : s.en,
       benchRatio: Math.abs(s.previous) > 0 ? Math.min(1, Math.max(0.05, Math.abs(s.previous) / maxVal)) : 0,
       actualRatio: Math.abs(s.current) > 0 ? Math.min(1, Math.max(0.05, Math.abs(s.current) / maxVal)) : 0,
-      benchFmt: fmtAmount(s.previous),
-      actualFmt: fmtAmount(s.current),
+      benchFmt: fmtAmount(s.previous), actualFmt: fmtAmount(s.current),
     })),
   };
 }
@@ -1239,77 +1544,48 @@ function getPixelSeries(state, mode) {
 function renderPixelMatrixPanel(state) {
   const data = getPixelSeries(state, __pixelChartMode);
   const ROWS = 18;
-
   const buildTrack = (activeCount, activeClass, colDelayOffset) => {
     let html = '';
     for (let r = 0; r < ROWS; r++) {
       const isOn = r < activeCount;
-      const delay = (colDelayOffset + r * 0.012).toFixed(2);
-      html += `<span class="px-dot${isOn ? ' ' + activeClass : ''}" style="animation-delay:${delay}s"></span>`;
+      html += `<span class="px-dot${isOn ? ' ' + activeClass : ''}" style="animation-delay:${(colDelayOffset + r * 0.012).toFixed(2)}s"></span>`;
     }
     return html;
   };
-
-  const pairsHtml = data.items.map((item, idx) => {
-    const benchBlocks = Math.round(item.benchRatio * ROWS);
-    const actualBlocks = Math.round(item.actualRatio * ROWS);
-    const baseDelay = idx * 0.04;
-    return `
-      <div class="px-pair" data-px-idx="${idx}" data-px-title="${escAttr(item.fullLabel)}" data-px-act="${escAttr(item.actualFmt)}" data-px-bnc="${escAttr(item.benchFmt)}">
-        <div class="px-col-track">
-          ${buildTrack(benchBlocks, 'bench-on', baseDelay)}
-        </div>
-        <div class="px-col-track">
-          ${buildTrack(actualBlocks, 'actual-on', baseDelay + 0.03)}
-        </div>
-      </div>
-    `;
-  }).join('');
-
-  const labelsHtml = data.items.map(item => `<span>${escHtml(item.label)}</span>`).join('');
-  const yAxisHtml = data.yLabels.map(lbl => `<span>${escHtml(lbl)}</span>`).join('');
-
-  const mRatios = lang === 'ar' ? 'النسب vs البنك' : 'Ratios vs Bank';
-  const mRev = lang === 'ar' ? 'الإيرادات والمصروفات' : 'Rev & Exp';
-  const mPos = lang === 'ar' ? 'المركز المالي' : 'Position';
+  const pairsHtml = data.items.map((item, idx) => `
+    <div class="px-pair" data-px-idx="${idx}" data-px-title="${escAttr(item.fullLabel)}" data-px-act="${escAttr(item.actualFmt)}" data-px-bnc="${escAttr(item.benchFmt)}">
+      <div class="px-col-track">${buildTrack(Math.round(item.benchRatio * ROWS), 'bench-on', idx * 0.04)}</div>
+      <div class="px-col-track">${buildTrack(Math.round(item.actualRatio * ROWS), 'actual-on', idx * 0.04 + 0.03)}</div>
+    </div>
+  `).join('');
 
   return `
-    ${chartDefsSvg()}
     <div class="panel-card">
       <div class="panel-head">
         <span class="panel-title">${escHtml(data.title)}</span>
         <div class="seg-toggle" id="px-mode-toggle">
-          <button type="button" class="${__pixelChartMode === 'ratios' ? 'active' : ''}" data-px-mode="ratios">${mRatios}</button>
-          <button type="button" class="${__pixelChartMode === 'revexp' ? 'active' : ''}" data-px-mode="revexp">${mRev}</button>
-          <button type="button" class="${__pixelChartMode === 'position' ? 'active' : ''}" data-px-mode="position">${mPos}</button>
+          <button type="button" class="${__pixelChartMode === 'ratios' ? 'active' : ''}" data-px-mode="ratios">${lang === 'ar' ? 'النسب vs البنك' : 'Ratios vs Bank'}</button>
+          <button type="button" class="${__pixelChartMode === 'revexp' ? 'active' : ''}" data-px-mode="revexp">${lang === 'ar' ? 'الإيرادات والمصروفات' : 'Rev & Exp'}</button>
+          <button type="button" class="${__pixelChartMode === 'position' ? 'active' : ''}" data-px-mode="position">${lang === 'ar' ? 'المركز المالي' : 'Position'}</button>
         </div>
       </div>
-
       <div class="panel-sub-row">
-        <div class="panel-big-stat">
-          <span>${escHtml(data.headlineLabel)}</span>
-          <strong>${escHtml(data.headlineVal)}</strong>
-        </div>
+        <div class="panel-big-stat"><span>${escHtml(data.headlineLabel)}</span><strong>${escHtml(data.headlineVal)}</strong></div>
         <div class="chart-legend">
           <span class="legend-item"><i class="legend-sq gray"></i>${escHtml(data.legendBench)}</span>
           <span class="legend-item"><i class="legend-sq dark"></i>${escHtml(data.legendActual)}</span>
         </div>
       </div>
-
       <div class="px-chart-layout">
-        <div class="px-yaxis" aria-hidden="true">${yAxisHtml}</div>
+        <div class="px-yaxis" aria-hidden="true">${data.yLabels.map(lbl => `<span>${escHtml(lbl)}</span>`).join('')}</div>
         <div class="px-matrix-main">
           <div class="px-tooltip" id="px-tooltip" hidden>
             <div class="px-tt-title" id="px-tt-title"></div>
             <div class="px-tt-row"><span>${escHtml(data.legendActual)}</span><strong id="px-tt-act"></strong></div>
             <div class="px-tt-row"><span>${escHtml(data.legendBench)}</span><strong id="px-tt-bnc"></strong></div>
           </div>
-          <div class="px-skyline-grid">
-            ${pairsHtml}
-          </div>
-          <div class="px-group-labels">
-            ${labelsHtml}
-          </div>
+          <div class="px-skyline-grid">${pairsHtml}</div>
+          <div class="px-group-labels">${data.items.map(item => `<span>${escHtml(item.label)}</span>`).join('')}</div>
         </div>
       </div>
     </div>
@@ -1317,19 +1593,19 @@ function renderPixelMatrixPanel(state) {
 }
 
 // ============================================================================
-// BESPOKE CHARTS TAB
+// BESPOKE CHARTS TAB (6-Mode Switcher: Dotted Wave | Tiles | Donut | Columns | Horizontal | Matrix)
 // ============================================================================
 
 function renderBespokeChartsView(state, companyDisplay, periodDisplay) {
-  const p = state.statements.position;
   const k = state.summary.keyFigures;
-
-  const activeMode = state.chartType || __chartTypeMode || 'donut';
+  const activeMode = state.chartType || __chartTypeMode || 'wave';
   const modeLabels = [
-    ['donut', lang === 'ar' ? 'دائري' : 'Donut'],
+    ['wave', lang === 'ar' ? 'تموجات منقّطة' : 'Dotted Wave'],
+    ['tiles', lang === 'ar' ? 'مربعات الأداء' : 'Tile Matrix'],
+    ['donut', lang === 'ar' ? 'دائري منمّل' : 'Dither Donut'],
     ['bar', lang === 'ar' ? 'أعمدة' : 'Columns'],
     ['hbar', lang === 'ar' ? 'أفقي' : 'Horizontal'],
-    ['matrix', lang === 'ar' ? 'مصفوفة' : 'Matrix'],
+    ['matrix', lang === 'ar' ? 'مصفوفة مقارنة' : 'Compare Matrix'],
   ];
   const switcherHtml = `
     <div class="seg-toggle" id="chart-type-toggle" style="margin-bottom:14px;">
@@ -1339,74 +1615,12 @@ function renderBespokeChartsView(state, companyDisplay, periodDisplay) {
   `;
 
   let mainVisual = '';
-  if (activeMode === 'matrix') {
-    mainVisual = renderPixelMatrixPanel(state);
-  } else if (activeMode === 'donut') {
-    mainVisual = renderDitherDonutPanel(state);
-  } else {
-    const secKeys = ['currentAssets', 'nonCurrentAssets', 'currentLiabilities', 'nonCurrentLiabilities', 'equity'];
-    const secs = secKeys.map(kk => p.sections[kk]);
-    const maxVal = Math.max(...secs.map(s => Math.max(Math.abs(s.current), Math.abs(s.previous))), 1);
-    const items = secs.map((s, i) => ({
-      label: lang === 'ar' ? s.ar : s.en,
-      curPct: Math.max(3, Math.round(Math.abs(s.current) / maxVal * 100)),
-      prevPct: Math.max(3, Math.round(Math.abs(s.previous) / maxVal * 100)),
-      cur: s.current, prev: s.previous, i,
-    }));
-    if (activeMode === 'hbar') {
-      mainVisual = `
-        ${chartDefsSvg()}
-        <div class="panel-card">
-          <div class="panel-head">
-            <span class="panel-title">${lang === 'ar' ? 'بنود المركز المالي (أفقي) — الحالي مقابل السابق' : 'POSITION LINES (HORIZONTAL)'}</span>
-            <div class="chart-legend">
-              <span class="legend-item"><i class="legend-sq dark"></i>${lang === 'ar' ? 'الحالي' : 'CURRENT'}</span>
-              <span class="legend-item"><i class="legend-sq gray"></i>${lang === 'ar' ? 'السابق' : 'PREVIOUS'}</span>
-            </div>
-          </div>
-          <div class="hbar-list" style="padding-top:8px;">
-            ${items.map(it => `
-              <div class="hbar-item">
-                <div class="hbar-top">
-                  <span>${escHtml(it.label)}</span>
-                  <strong>${fmtAmount(it.cur)} <span style="color:var(--muted); font-weight:400;">/ ${fmtAmount(it.prev)}</span></strong>
-                </div>
-                <div class="hbar-track"><div class="hbar-fill hbar-grad-charcoal" style="width:${it.curPct}%;"></div></div>
-                <div class="hbar-track" style="height:7px; margin-top:-2px;"><div class="hbar-fill hbar-grad-silver" style="width:${it.prevPct}%;"></div></div>
-              </div>`).join('')}
-          </div>
-        </div>`;
-    } else {
-      mainVisual = `
-        ${chartDefsSvg()}
-        <div class="panel-card">
-          <div class="panel-head">
-            <span class="panel-title">${lang === 'ar' ? 'بنود المركز المالي — الحالي مقابل السابق' : 'POSITION LINES — CURRENT VS PREVIOUS'}</span>
-            <div class="chart-legend">
-              <span class="legend-item"><i class="legend-sq dark"></i>${lang === 'ar' ? 'الحالي' : 'CURRENT'}</span>
-              <span class="legend-item"><i class="legend-sq gray"></i>${lang === 'ar' ? 'السابق' : 'PREVIOUS'}</span>
-            </div>
-          </div>
-          <div class="bar-chart-hover-tip" id="bar-chart-tip" hidden>
-            <div class="bar-tip-title" id="bar-tip-title"></div>
-            <div class="bar-tip-rows">
-              <span class="bar-tip-amount" id="bar-tip-amount"></span>
-              <span class="bar-tip-pct" id="bar-tip-pct"></span>
-            </div>
-          </div>
-          <div class="thin-bars-wrap" style="display:grid; grid-template-columns:repeat(5,1fr); gap:18px; align-items:end; height:240px; padding-top:10px;">
-            ${items.map(it => `
-              <div style="display:flex; flex-direction:column; align-items:center; gap:6px; height:100%; justify-content:flex-end;">
-                <div style="display:flex; gap:6px; align-items:flex-end; height:100%; width:100%; justify-content:center;">
-                  <div class="bar-cell silver" style="width:26%; height:${it.prevPct}%;" data-bar-label="${escAttr(it.label)}" data-bar-val="${escAttr(fmtAmount(it.prev))}" data-bar-pct="${it.prevPct}" data-bar-kind="prev"></div>
-                  <div class="bar-cell cobalt" style="width:26%; height:${it.curPct}%;" data-bar-label="${escAttr(it.label)}" data-bar-val="${escAttr(fmtAmount(it.cur))}" data-bar-pct="${it.curPct}" data-bar-kind="cur"></div>
-                </div>
-                <span style="font-size:0.72rem; color:var(--muted); white-space:nowrap;">${escHtml(it.label)}</span>
-              </div>`).join('')}
-          </div>
-        </div>`;
-    }
-  }
+  if (activeMode === 'wave') mainVisual = renderDottedWaveChart(state, 'charts-wave');
+  else if (activeMode === 'tiles') mainVisual = renderCellColumnTrend(state);
+  else if (activeMode === 'matrix') mainVisual = renderPixelMatrixPanel(state);
+  else if (activeMode === 'donut') mainVisual = renderDitherDonutPanel(state);
+  else if (activeMode === 'hbar') mainVisual = renderPositionHorizontalChart(state);
+  else mainVisual = renderPositionColumnsChart(state);
 
   const revExpItems = [
     { label: lang === 'ar' ? 'إجمالي الإيرادات' : 'Total Revenue', val: k.revenue, muted: false },
@@ -1420,13 +1634,8 @@ function renderBespokeChartsView(state, companyDisplay, periodDisplay) {
     const pct = Math.min(100, Math.max(4, Math.round((Math.abs(item.val) / maxRevExp) * 100)));
     return `
       <div class="hbar-item">
-        <div class="hbar-top">
-          <span>${escHtml(item.label)}</span>
-          <strong>${fmtAmount(item.val)}</strong>
-        </div>
-        <div class="hbar-track">
-          <div class="hbar-fill${item.muted ? ' muted' : ''}" style="width:${pct}%;"></div>
-        </div>
+        <div class="hbar-top"><span>${escHtml(item.label)}</span><strong>${fmtAmount(item.val)}</strong></div>
+        <div class="hbar-track"><div class="hbar-fill${item.muted ? ' muted' : ''}" style="width:${pct}%;"></div></div>
       </div>
     `;
   }).join('');
@@ -1442,12 +1651,8 @@ function renderBespokeChartsView(state, companyDisplay, periodDisplay) {
           <span>${escHtml(lang === 'ar' ? r.ar : r.en)}</span>
           <strong>${fmtRatio(r.actual, r.fmt)} <span style="color:var(--muted); font-weight:400;">/ ${fmtRatio(r.benchmark, r.fmt)}</span></strong>
         </div>
-        <div class="hbar-track">
-          <div class="hbar-fill" style="width:${actPct}%;"></div>
-        </div>
-        <div class="hbar-track" style="height:7px; margin-top:-2px;">
-          <div class="hbar-fill muted" style="width:${bncPct}%;"></div>
-        </div>
+        <div class="hbar-track"><div class="hbar-fill" style="width:${actPct}%;"></div></div>
+        <div class="hbar-track" style="height:7px; margin-top:-2px;"><div class="hbar-fill muted" style="width:${bncPct}%;"></div></div>
       </div>
     `;
   }).join('');
@@ -1466,12 +1671,8 @@ function renderBespokeChartsView(state, companyDisplay, periodDisplay) {
 
     <div class="charts-grid" style="margin-top:16px;">
       <div class="panel-card">
-        <div class="panel-head">
-          <span class="panel-title">${lang === 'ar' ? 'الإيرادات مقابل التكاليف' : 'REVENUE VS COSTS'}</span>
-        </div>
-        <div class="hbar-list">
-          ${revExpBars}
-        </div>
+        <div class="panel-head"><span class="panel-title">${lang === 'ar' ? 'الإيرادات مقابل التكاليف' : 'REVENUE VS COSTS'}</span></div>
+        <div class="hbar-list">${revExpBars}</div>
       </div>
 
       <div class="panel-card">
@@ -1482,9 +1683,7 @@ function renderBespokeChartsView(state, companyDisplay, periodDisplay) {
             <span class="legend-item"><i class="legend-sq gray"></i>${lang === 'ar' ? 'معيار البنك' : 'BANK BENCHMARK'}</span>
           </div>
         </div>
-        <div class="hbar-list" style="max-height:360px; overflow:auto;">
-          ${ratioBars}
-        </div>
+        <div class="hbar-list" style="max-height:360px; overflow:auto;">${ratioBars}</div>
       </div>
     </div>
   `;
@@ -1759,6 +1958,16 @@ function wireDashboardShell(app, state) {
 
   wireDitherDonutPanel(app, state);
   wireCellColumnTrend(app, state);
+  wireDottedWaveChart(app, state, 'overview-wave');
+  wireDottedWaveChart(app, state, 'charts-wave');
+  wireDottedWaveChart(app, state, 'cmp-wave');
+
+  app.querySelectorAll('[data-ov-chart-mode]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      __overviewChartMode = btn.dataset.ovChartMode;
+      renderAppView(state, state.activeTab);
+    });
+  });
 
   const barTip = document.getElementById('bar-chart-tip');
   if (barTip) {
@@ -2121,7 +2330,7 @@ function renderEquityChange(s) {
 }
 
 // ============================================================================
-// TWO DEDICATED PERIOD-COMPARISON VIEWS (v8)
+// TWO DEDICATED PERIOD-COMPARISON VIEWS (With Dotted Wave Chart)
 // ============================================================================
 
 function comparisonRowsFor(state, kind) {
@@ -2149,6 +2358,7 @@ function comparisonRowsFor(state, kind) {
 }
 
 function renderComparisonView(state, kind) {
+  __waveMetricTab = kind === 'position' ? 'position' : 'revexp';
   const rows = comparisonRowsFor(state, kind);
 
   const trs = rows.map(r => {
@@ -2164,28 +2374,9 @@ function renderComparisonView(state, kind) {
     </tr>`;
   }).join('');
 
-  const maxV = Math.max(...rows.map(r => Math.max(Math.abs(r.cur), Math.abs(r.prev))), 1);
-  const bars = rows.map(r => {
-    const curPct = Math.max(2, Math.round(Math.abs(r.cur) / maxV * 100));
-    const prevPct = Math.max(2, Math.round(Math.abs(r.prev) / maxV * 100));
-    return `
-      <div style="margin-bottom:12px;">
-        <div style="display:flex; justify-content:space-between; font-size:0.78rem; margin-bottom:4px;">
-          <span>${escHtml(lang === 'ar' ? r.ar : r.en)}</span>
-          <span style="font-family:var(--font-mono); color:var(--muted);">${fmtAmount(r.cur)} ← ${fmtAmount(r.prev)}</span>
-        </div>
-        <div style="height:9px; background:var(--surface-recessed); border-radius:5px; overflow:hidden;">
-          <div style="height:100%; width:${prevPct}%; background:#94A3B8; border-radius:5px;"></div>
-        </div>
-        <div style="height:9px; background:var(--surface-recessed); border-radius:5px; overflow:hidden; margin-top:3px;">
-          <div style="height:100%; width:${curPct}%; background:${kind === 'position' ? '#163E9A' : '#DE5C3A'}; border-radius:5px;"></div>
-        </div>
-      </div>
-    `;
-  }).join('');
-
   return `
-    <div class="card" style="margin-bottom:16px;">
+    ${renderDottedWaveChart(state, 'cmp-wave')}
+    <div class="card" style="margin-top:18px;">
       <table class="stmt-table">
         <thead><tr>
           <th>${t('stmt.line')}</th>
@@ -2196,16 +2387,6 @@ function renderComparisonView(state, kind) {
         </tr></thead>
         <tbody>${trs}</tbody>
       </table>
-    </div>
-    <div class="panel-card">
-      <div class="panel-head">
-        <span class="panel-title">${lang === 'ar' ? 'العرض البصري للمقارنة' : 'COMPARISON VISUAL'}</span>
-        <div class="chart-legend">
-          <span class="legend-item"><i class="legend-sq gray"></i>${lang === 'ar' ? 'الفترة السابقة' : 'PREVIOUS'}</span>
-          <span class="legend-item"><i class="legend-sq dark"></i>${lang === 'ar' ? 'الفترة الحالية' : 'CURRENT'}</span>
-        </div>
-      </div>
-      <div style="padding:14px 4px;">${bars}</div>
     </div>
   `;
 }
