@@ -2022,6 +2022,30 @@ function wireDashboardShell(app, state) {
     });
   });
 
+  // ---- Budget vs. Actual tab interactions ----
+  document.getElementById('btn-add-budget')?.addEventListener('click', () => {
+    __budgetEditMode = true;
+    renderAppView(state, state.activeTab);
+    document.querySelector('.budget-target-input')?.focus();
+  });
+  document.getElementById('btn-edit-budget')?.addEventListener('click', () => {
+    __budgetEditMode = true;
+    renderAppView(state, state.activeTab);
+    document.querySelector('.budget-target-input')?.focus();
+  });
+  document.getElementById('btn-budget-cancel')?.addEventListener('click', () => {
+    __budgetEditMode = false;
+    renderAppView(state, state.activeTab);
+  });
+  document.getElementById('btn-budget-save')?.addEventListener('click', () => {
+    const targets = {};
+    app.querySelectorAll('.budget-target-input').forEach(inp => {
+      if (inp.dataset.budgetKey) targets[inp.dataset.budgetKey] = inp.value;
+    });
+    __budgetEditMode = false;
+    if (window.__mizanSaveBudgetTargets) window.__mizanSaveBudgetTargets(targets);
+  });
+
   const emptyDrop = document.getElementById('ws-empty-drop');
   if (emptyDrop) {
     const wsInp = document.getElementById('ws-file-input');
@@ -2205,6 +2229,7 @@ function renderStatementsView(state, tab) {
     notes: { ar: 'الملاحظات المكملة للقوائم المالية', en: 'Notes to the Financial Statements' },
     compare_position: { ar: 'مقارنة بنود المركز المالي الرئيسية', en: 'Key Position Lines Comparison' },
     compare_income: { ar: 'مقارنة الإيرادات والتكاليف والمصاريف', en: 'Revenue & Expenses Comparison' },
+    budget: { ar: 'الموازنة التقديرية', en: 'Budget vs. Actual' },
   };
   const head = `
     <div class="dash-title-row">
@@ -2221,8 +2246,9 @@ function renderStatementsView(state, tab) {
   else if (which === 'notes') body = renderNotes(s);
   else if (which === 'compare_position') body = renderComparisonView(state, 'position');
   else if (which === 'compare_income') body = renderComparisonView(state, 'income');
+  else if (which === 'budget') body = renderBudgetTab(state);
 
-  const subtabs = ['position', 'income', 'equity', 'notes', 'compare_position', 'compare_income'].map(k => {
+  const subtabs = ['position', 'income', 'equity', 'notes', 'compare_position', 'compare_income', 'budget'].map(k => {
     const active = k === which ? ' class="active"' : '';
     const label = lang === 'ar' ? titles[k].ar : titles[k].en;
     return `<button${active} data-substmt="${k}">${label}</button>`;
@@ -2375,6 +2401,204 @@ function renderComparisonView(state, kind) {
       </table>
     </div>
   `;
+}
+
+// ============================================================================
+// BUDGET vs. ACTUAL — Smart Excel auto-detection + direct manual entry
+// ============================================================================
+
+let __budgetEditMode = false;
+
+// The comparison rows: one per statement line that has either an actual or a
+// budget target. Targets are keyed by the canonical v8 line keys.
+function budgetComparisonRows(state) {
+  const targets = state.budgetTargets || {};
+  const rows = [];
+  const seen = new Set();
+
+  const pushRow = (name, key, actual) => {
+    const target = Object.prototype.hasOwnProperty.call(targets, key) ? targets[key] : null;
+    if (target === null && Math.abs(actual) < 0.01) return; // nothing on either side
+    rows.push({ name, key, actual, target });
+  };
+
+  const inc = state.statements.income;
+  const revKeys = ['revenue', 'rent_rev', 'other_rev'];
+  for (const l of inc.lines) {
+    if (revKeys.includes(l.key)) pushRow(stmtLineName(l), l.key, l.cur);
+  }
+  pushRow(lang === 'ar' ? 'إجمالي الإيرادات' : 'Total revenue', '__total_revenue', inc.revenue);
+  const useKeys = ['purchases', 'op_exp', 'admin_exp', 'advertising', 'financing'];
+  for (const l of inc.lines) {
+    if (useKeys.includes(l.key)) pushRow(stmtLineName(l), l.key, l.cur);
+  }
+  pushRow(lang === 'ar' ? 'مجمل الربح' : 'Gross profit', '__gross_profit', inc.grossProfit);
+  pushRow(lang === 'ar' ? 'صافي ربح الفترة' : 'Net profit for the period', '__net_profit', inc.netProfit);
+
+  const p = state.statements.position;
+  for (const l of p.lines) {
+    if (seen.has(l.key)) continue;
+    seen.add(l.key);
+    pushRow(stmtLineName(l), l.key, l.cur);
+  }
+  const sectionTotals = [
+    [lang === 'ar' ? 'إجمالي الأصول المتداولة' : 'Total current assets', '__total_ca', p.sections.currentAssets.current],
+    [lang === 'ar' ? 'إجمالي الأصول غير المتداولة' : 'Total non-current assets', '__total_nca', p.sections.nonCurrentAssets.current],
+    [lang === 'ar' ? 'إجمالي الأصول' : 'Total assets', '__total_assets', p.totalAssets],
+    [lang === 'ar' ? 'إجمالي الالتزامات المتداولة' : 'Total current liabilities', '__total_cl', p.sections.currentLiabilities.current],
+    [lang === 'ar' ? 'إجمالي الالتزامات غير المتداولة' : 'Total non-current liabilities', '__total_ncl', p.sections.nonCurrentLiabilities.current],
+    [lang === 'ar' ? 'إجمالي حقوق الملكية' : 'Total equity', '__total_equity', p.sections.equity.current],
+  ];
+  for (const [name, key, val] of sectionTotals) pushRow(name, key, val);
+
+  return rows;
+}
+
+// Semantic status: over/under budget with meaning per line direction.
+// Revenue lines: exceeding budget is favorable; expense/asset lines: the
+// reverse. Variance thresholds keep borderline results neutral.
+function budgetStatus(row) {
+  if (row.target === null) return null;
+  const diff = row.actual - row.target;
+  const pct = row.target !== 0 ? diff / Math.abs(row.target) : null;
+  const isRevenue = row.key.startsWith('__total_revenue') || row.key.startsWith('__gross_profit')
+    || row.key.startsWith('__net_profit') || ['revenue', 'rent_rev', 'other_rev'].includes(row.key);
+  const over = isRevenue ? diff >= 0 : diff > 0;
+  const tolerance = 0.02;
+  if (pct !== null && Math.abs(pct) <= tolerance) {
+    return { key: 'on', ar: 'مطابق للموازنة', en: 'On budget', diff, pct };
+  }
+  return {
+    key: over ? 'over' : 'under',
+    ar: over ? (isRevenue ? 'أعلى من الموازنة' : 'تجاوز الموازنة') : (isRevenue ? 'أقل من الموازنة' : 'أوفر من الموازنة'),
+    en: over ? (isRevenue ? 'Above budget' : 'Over budget') : (isRevenue ? 'Below budget' : 'Under budget'),
+    diff, pct,
+  };
+}
+
+function renderBudgetBadge(state) {
+  if (state.budgetSource === 'excel') {
+    return `<span class="budget-source-badge excel">${SVG_ICONS.trend}<span>${lang === 'ar' ? 'مكتشفة تلقائياً من ملف الإكسيل' : 'Auto-detected from Excel file'}</span></span>`;
+  }
+  if (state.budgetSource === 'manual') {
+    return `<span class="budget-source-badge manual"><span class="budget-dot"></span><span>${lang === 'ar' ? 'إدخال يدوي محفوظ' : 'Saved manual entry'}</span></span>`;
+  }
+  return '';
+}
+
+function renderBudgetVsActualView(state) {
+  const hasTargets = state.budgetTargets && Object.keys(state.budgetTargets).length > 0;
+
+  if (!hasTargets) {
+    return renderBudgetEmptyState();
+  }
+
+  const rows = budgetComparisonRows(state);
+  const trs = rows.map(r => {
+    const st = budgetStatus(r);
+    const diff = r.target === null ? null : r.actual - r.target;
+    const pct = st && st.pct !== null ? `${st.pct >= 0 ? '+' : ''}${(st.pct * 100).toFixed(1)}%` : '—';
+    const badgeHtml = st
+      ? `<span class="badge ${st.key === 'on' ? 'pass' : st.key === 'over' ? 'warn' : 'fail'} budget-status-badge">${escHtml(lang === 'ar' ? st.ar : st.en)}</span>`
+      : `<span class="badge budget-status-badge na">${lang === 'ar' ? 'بدون موازنة' : 'No target'}</span>`;
+    return `
+      <tr>
+        <td class="line-name">${escHtml(r.name)}</td>
+        <td class="num">${fmtAmount(r.actual)}</td>
+        <td class="num budget-target-cell">${r.target === null ? '—' : fmtAmount(r.target)}</td>
+        <td class="num">${diff === null ? '—' : fmtAmount(diff)}</td>
+        <td class="num">${pct}</td>
+        <td class="center">${badgeHtml}</td>
+      </tr>`;
+  }).join('');
+
+  return `
+    <div class="card budget-compare-card">
+      <div class="budget-compare-head">
+        ${renderBudgetBadge(state)}
+        <button type="button" class="ctrl-pill dark" id="btn-edit-budget">${lang === 'ar' ? 'تعديل الموازنة' : 'Edit Budget'}</button>
+      </div>
+      <table class="stmt-table budget-table">
+        <thead><tr>
+          <th>${t('stmt.line')}</th>
+          <th class="num">${lang === 'ar' ? 'الفعلي' : 'Actual'}</th>
+          <th class="num">${lang === 'ar' ? 'الموازنة التقديرية' : 'Budget'}</th>
+          <th class="num">${lang === 'ar' ? 'الانحراف بالقيمة' : 'Variance (Value)'}</th>
+          <th class="num">${lang === 'ar' ? 'نسبة الانحراف %' : 'Variance %'}</th>
+          <th class="center">${lang === 'ar' ? 'الحالة' : 'Status'}</th>
+        </tr></thead>
+        <tbody>${trs}</tbody>
+      </table>
+    </div>
+  `;
+}
+
+function renderBudgetEmptyState() {
+  return `
+    <div class="budget-empty-card">
+      <div class="budget-empty-icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="17" rx="2"></rect>
+          <line x1="8" y1="2" x2="8" y2="6"></line>
+          <line x1="16" y1="2" x2="16" y2="6"></line>
+          <line x1="3" y1="10" x2="21" y2="10"></line>
+        </svg>
+      </div>
+      <h3>${lang === 'ar' ? 'لا توجد موازنة تقديرية لهذه الفترة' : 'No budget targets set for this period yet'}</h3>
+      <p class="muted-note">${lang === 'ar'
+        ? 'لم يتم العثور على بيانات موازنة في ملف الإكسيل المرفوع، ولم يتم إدخال أي مستهدفات يدوياً بعد. أضف موازنة تقديرية لبدء مقارنة الفعلي مقابل الموازنة.'
+        : 'No budget sheet or target column was detected in the uploaded Excel file, and no manual targets have been entered yet. Add budget targets to start comparing actual vs. budget.'}</p>
+      <button type="button" class="ctrl-pill dark" id="btn-add-budget">${lang === 'ar' ? 'إضافة موازنة تقديرية' : 'Add Budget Targets'}</button>
+    </div>
+  `;
+}
+
+// The target-entry form: one row per statement line (actual shown read-only
+// for context; the target input is the only editable cell).
+function renderBudgetEntryForm(state) {
+  const targets = state.budgetTargets || {};
+  const rows = budgetComparisonRows(state);
+  const formRows = rows.map(r => {
+    const cur = Object.prototype.hasOwnProperty.call(targets, r.key) ? targets[r.key] : '';
+    return `
+      <tr>
+        <td class="line-name">${escHtml(r.name)}</td>
+        <td class="num">${fmtAmount(r.actual)}</td>
+        <td class="num">
+          <input type="number" step="any" class="budget-target-input" data-budget-key="${escAttr(r.key)}"
+            value="${cur === '' ? '' : escAttr(String(cur))}"
+            placeholder="${lang === 'ar' ? 'المستهدف' : 'Target'}"
+            aria-label="${escAttr(r.name)}">
+        </td>
+      </tr>`;
+  }).join('');
+
+  return `
+    <div class="card budget-entry-card">
+      <div class="budget-compare-head">
+        <span class="budget-form-title">${lang === 'ar' ? 'إدخال الموازنة التقديرية' : 'Budget Target Entry'}</span>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="ctrl-pill" id="btn-budget-cancel">${lang === 'ar' ? 'إلغاء' : 'Cancel'}</button>
+          <button type="button" class="ctrl-pill dark" id="btn-budget-save">${lang === 'ar' ? 'حفظ الموازنة' : 'Save Budget'}</button>
+        </div>
+      </div>
+      <table class="stmt-table budget-table">
+        <thead><tr>
+          <th>${t('stmt.line')}</th>
+          <th class="num">${lang === 'ar' ? 'الفعلي' : 'Actual'}</th>
+          <th class="num">${lang === 'ar' ? 'الموازنة التقديرية' : 'Budget Target'}</th>
+        </tr></thead>
+        <tbody>${formRows}</tbody>
+      </table>
+    </div>
+  `;
+}
+
+// Wraps the budget tab: shows the comparison or empty state, or the entry
+// form when the user is adding/editing targets.
+function renderBudgetTab(state) {
+  if (__budgetEditMode) return renderBudgetEntryForm(state);
+  return renderBudgetVsActualView(state);
 }
 
 let __notesAllOpen = false;

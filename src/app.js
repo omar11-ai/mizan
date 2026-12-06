@@ -30,6 +30,8 @@ const state = {
   activeWorkspaceId: null,
   activeWorkspace: null,
   activeReportId: null,
+  budgetTargets: null,
+  budgetSource: null,
 };
 
 // ============================================================================
@@ -157,6 +159,165 @@ async function verifyWorkspacePin(storedPin, enteredPin) {
     return hashed === storedPin;
   }
   return storedPin === clean;
+}
+
+// ============================================================================
+// 2.5 EXCEL BUDGET AUTO-DETECTION
+// ============================================================================
+// Scans a SheetJS workbook for real budget targets before any budget UI is
+// shown. Two detection routes (either may produce targets):
+//   a) a dedicated budget sheet — its name matches /budget|الموازنة|تقدير|estimate/i
+//      AND it carries the six standard TB headers; its الرصيد الحالي column
+//      is read as the target per account code.
+//   b) a budget/target column on any sheet — a header cell matching
+//      /budget|target|plan|الموازنة|المستهدف|المخطط|التقديري/i next to the
+//      standard TB headers; that column is read as the target per row.
+// Targets are then rolled up from leaf accounts to the canonical v8
+// statement-line keys, so the comparison table lines up 1:1 with the actuals.
+// When nothing real is found, both budgetTargets and budgetSource stay null —
+// never a placeholder number.
+
+const BUDGET_SHEET_NAME_RE = /budget|الموازنة|تقدير|estimate/i;
+const BUDGET_COLUMN_HEADER_RE = /budget|target|plan|الموازنة|المستهدف|المخطط|التقديري/i;
+const BUDGET_CODE_COL_HEADER = 'رقم الحساب';
+const BUDGET_BALANCE_COL_HEADER = 'الرصيد الحالي';
+// Minimum rows with a non-empty numeric target before detection counts as real.
+const BUDGET_MIN_ROWS = 1;
+
+function budgetToNum(v) {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  if (v === null || v === undefined || v === '') return null;
+  const n = Number(String(v).replace(/,/g, '').trim());
+  return Number.isFinite(n) ? n : null;
+}
+
+// Finds the row (within HEADER_SCAN_LIMIT) and columns of the standard TB
+// header block, plus an optional extra budget-column index in that same row.
+function findBudgetHeaderRow(rows) {
+  for (let i = 0; i < Math.min(10, rows.length); i++) {
+    const header = (rows[i] || []).map(c => String(c ?? '').trim());
+    const codeIdx = header.indexOf(BUDGET_CODE_COL_HEADER);
+    if (codeIdx === -1) continue;
+    const nameIdx = header.indexOf('اسم الحساب');
+    let budgetIdx = -1;
+    for (let j = 0; j < header.length; j++) {
+      if (j === codeIdx) continue;
+      if (BUDGET_COLUMN_HEADER_RE.test(header[j])) { budgetIdx = j; break; }
+    }
+    return { headerRowIdx: i, codeIdx, nameIdx, budgetIdx };
+  }
+  return null;
+}
+
+// Reads {code → target} from one sheet given a header map. Returns null when
+// no real numeric target values exist (codes without values are skipped).
+function extractBudgetTargetsFromRows(rows, headerRowIdx, codeIdx, nameIdx, valueIdx) {
+  const targets = {};
+  let valued = 0;
+  for (let i = headerRowIdx + 1; i < rows.length; i++) {
+    const r = rows[i] || [];
+    const code = String(r[codeIdx] ?? '').trim();
+    if (!code || code.toLowerCase() === 'nan') continue;
+    if (nameIdx !== -1 && String(r[nameIdx] ?? '').trim() === 'المجموع') continue; // totals row is never an account
+    const val = budgetToNum(r[valueIdx]);
+    if (val === null) continue;
+    targets[code] = val;
+    valued++;
+  }
+  return valued >= BUDGET_MIN_ROWS ? targets : null;
+}
+
+function sheetToRows(sheet) {
+  return XLSX.utils.sheet_to_json(sheet, { header: 1, raw: true, defval: null });
+}
+
+// Route (a): the sheet's own الرصيد الحالي column on a budget-named sheet.
+function detectTargetsOnBudgetSheet(sheet) {
+  const rows = sheetToRows(sheet);
+  const h = findBudgetHeaderRow(rows);
+  if (!h) return null;
+  const balanceIdx = (rows[h.headerRowIdx] || []).map(c => String(c ?? '').trim())
+    .indexOf(BUDGET_BALANCE_COL_HEADER);
+  if (balanceIdx === -1) return null;
+  return extractBudgetTargetsFromRows(rows, h.headerRowIdx, h.codeIdx, h.nameIdx, balanceIdx);
+}
+
+// Route (b): an extra budget/target column on any sheet with TB headers.
+function detectTargetsOnBudgetColumn(sheet) {
+  const rows = sheetToRows(sheet);
+  const h = findBudgetHeaderRow(rows);
+  if (!h || h.budgetIdx === -1) return null;
+  return extractBudgetTargetsFromRows(rows, h.headerRowIdx, h.codeIdx, h.nameIdx, h.budgetIdx);
+}
+
+// Aggregates {code → target} to {lineKey → target} using the same sign-aware
+// classifier the actuals pipeline uses, so each target lands on the statement
+// line its actual will appear on (flip flags normalize the sign too). Parent
+// rows of the current TB are skipped so hierarchies never double-count.
+function rollupBudgetTargets(codeTargets, sampleTb) {
+  if (!codeTargets) return null;
+  const classify = (typeof v8classify !== 'undefined')
+    ? v8classify
+    : (typeof require !== 'undefined' ? require('./mapping.js').v8classify : null);
+  if (!classify) return null;
+  const lines = (typeof V8_LINES !== 'undefined')
+    ? V8_LINES
+    : (typeof require !== 'undefined' ? require('./mapping.js').V8_LINES : null);
+  if (!lines) return null;
+
+  const leafMap = new Map((sampleTb && sampleTb.leaves || []).map(l => [l.code, l]));
+  const codes = Object.keys(codeTargets);
+  // Parent rows roll up from their leaves — skip them (hierarchy prefix test
+  // runs over both the budget codes themselves and the current TB rows).
+  const allCodes = new Set([...codes, ...(sampleTb && sampleTb.rows || []).map(r => r.code)]);
+  const parentCodes = new Set(codes.filter(c =>
+    [...allCodes].some(o => o !== c && o.startsWith(c))));
+  const rolled = {};
+  let real = 0;
+  for (const [code, val] of Object.entries(codeTargets)) {
+    if (val === null || val === undefined || !Number.isFinite(val) || Math.abs(val) < 0.01) continue;
+    if (parentCodes.has(code)) continue;
+    const leaf = leafMap.get(code);
+    const cls = classify(code, leaf ? leaf.balance : val);
+    if (!cls) continue;
+    if (!(cls.key in rolled)) rolled[cls.key] = 0;
+    rolled[cls.key] += (lines[cls.key] && lines[cls.key].flip) ? -val : val;
+    real++;
+  }
+  if (real < BUDGET_MIN_ROWS) return null;
+  // Drop lines whose rolled target rounds to zero — never show a fake 0 target.
+  for (const k of Object.keys(rolled)) {
+    if (Math.abs(rolled[k]) < 0.01) delete rolled[k];
+  }
+  return Object.keys(rolled).length ? rolled : null;
+}
+
+// Entry point: scan a whole workbook. Returns { budgetTargets, budgetSource }
+// with both null when nothing real is detected. tb is the parsed trial balance
+// of the same file (used for sign-aware classification during rollup).
+function detectBudgetFromWorkbook(wb, tb) {
+  if (!wb || !wb.SheetNames || !wb.Sheets) return { budgetTargets: null, budgetSource: null };
+  let codeTargets = null;
+  for (const name of wb.SheetNames) {
+    const sheet = wb.Sheets[name];
+    if (!sheet || !sheet['!ref']) continue;
+    if (BUDGET_SHEET_NAME_RE.test(name)) {
+      codeTargets = detectTargetsOnBudgetSheet(sheet);
+      if (codeTargets) break;
+    }
+  }
+  if (!codeTargets) {
+    for (const name of wb.SheetNames) {
+      const sheet = wb.Sheets[name];
+      if (!sheet || !sheet['!ref']) continue;
+      codeTargets = detectTargetsOnBudgetColumn(sheet);
+      if (codeTargets) break;
+    }
+  }
+  if (!codeTargets) return { budgetTargets: null, budgetSource: null };
+  const budgetTargets = rollupBudgetTargets(codeTargets, tb);
+  if (!budgetTargets) return { budgetTargets: null, budgetSource: null };
+  return { budgetTargets, budgetSource: 'excel' };
 }
 
 // ============================================================================
@@ -359,6 +520,8 @@ function persistCurrentReportToWorkspace() {
     updatedAt: Date.now(),
     tb: state.rawCurrentTb,
     benchmarks: (state.settings && state.settings.benchmarks) ? { ...state.settings.benchmarks } : null,
+    budgetTargets: state.budgetTargets,
+    budgetSource: state.budgetSource,
   };
   const idx = ws.reports.findIndex(r => r.id === reportId);
   if (idx >= 0) ws.reports[idx] = snapshot;
@@ -396,13 +559,16 @@ function openWorkspaceSession(ws, preferredReportId) {
     if (targetRep.benchmarks) {
       state.settings.benchmarks = { ...state.settings.benchmarks, ...targetRep.benchmarks };
     }
-    hydrateReportIntoState(targetRep.tb, targetRep.fileName, false, false);
+    hydrateReportIntoState(targetRep.tb, targetRep.fileName, false, false,
+      { budgetTargets: targetRep.budgetTargets || null, budgetSource: targetRep.budgetSource || null });
   } else {
     state.activeReportId = null;
     vault.activeReportId = null;
     saveVault(vault);
     state.tb = null;
     state.rawCurrentTb = null;
+    state.budgetTargets = null;
+    state.budgetSource = null;
     state.statements = null;
     state.summary = null;
     state.ratios = null;
@@ -475,6 +641,39 @@ window.__mizanSetBenchmark = (key, value) => {
   }
 };
 
+// Manual budget entry: stores targets on the current report snapshot inside
+// the active workspace (IndexedDB) and marks the source as 'manual'. Passing
+// null/empty targets clears the budget so the empty state returns.
+window.__mizanSaveBudgetTargets = (targets) => {
+  if (!state.activeWorkspaceId || !state.rawCurrentTb || state.comparisonMode) return false;
+  const clean = {};
+  let real = 0;
+  for (const [k, v] of Object.entries(targets || {})) {
+    const n = typeof v === 'number' ? v : Number(String(v ?? '').replace(/,/g, '').trim());
+    if (!Number.isFinite(n) || Math.abs(n) < 0.01) continue;
+    clean[k] = n;
+    real++;
+  }
+  const hasTargets = real > 0;
+  state.budgetTargets = hasTargets ? clean : null;
+  state.budgetSource = hasTargets ? 'manual' : null;
+
+  const vault = loadVault();
+  const ws = vault.workspaces.find(w => w.id === state.activeWorkspaceId);
+  if (ws) {
+    const rep = (ws.reports || []).find(r => r.id === state.activeReportId);
+    if (rep) {
+      rep.budgetTargets = state.budgetTargets;
+      rep.budgetSource = state.budgetSource;
+      rep.updatedAt = Date.now();
+      saveVault(vault);
+    }
+  }
+  state.activeWorkspace = ws || state.activeWorkspace;
+  renderCurrentView();
+  return true;
+};
+
 window.__mizanSwitchReport = (reportId) => {
   if (!state.activeWorkspace) return;
   const rep = (state.activeWorkspace.reports || []).find(r => r.id === reportId);
@@ -491,7 +690,8 @@ window.__mizanSwitchReport = (reportId) => {
   const vault = loadVault();
   vault.activeReportId = rep.id;
   saveVault(vault);
-  hydrateReportIntoState(rep.tb, rep.fileName, false, false);
+  hydrateReportIntoState(rep.tb, rep.fileName, false, false,
+    { budgetTargets: rep.budgetTargets || null, budgetSource: rep.budgetSource || null });
 };
 
 window.__mizanLoadFileIntoWs = (file) => {
@@ -502,7 +702,7 @@ window.__mizanLoadFileIntoWs = (file) => {
   state.savedComparison = null;
   readTrialBalanceFile(
     file,
-    (tb, fileName) => onParsed(tb, fileName),
+    (tb, fileName, workbook) => onParsed(tb, fileName, workbook),
     err => {
       const slot = document.getElementById('ws-status-slot');
       if (slot) slot.innerHTML = `<div class="error-box">${escHtml(lang === 'ar' ? err.msgAr : err.msgEn)}</div>`;
@@ -531,7 +731,7 @@ window.__mizanLoadFilesIntoWs = async (files) => {
   const parseOne = (file) => new Promise((resolve) => {
     readTrialBalanceFile(
       file,
-      (tb, fileName) => resolve({ ok: true, tb, fileName, file }),
+      (tb, fileName, workbook) => resolve({ ok: true, tb, fileName, file, workbook }),
       err => resolve({ ok: false, file, msgAr: err.msgAr, msgEn: err.msgEn })
     );
   });
@@ -558,6 +758,7 @@ window.__mizanLoadFilesIntoWs = async (files) => {
       continue;
     }
     existingKeys.add(dedupeKey);
+    const budget = res.workbook ? detectBudgetFromWorkbook(res.workbook, res.tb) : null;
     ws.reports.unshift({
       id: 'rep_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
       fileName: res.fileName,
@@ -565,6 +766,8 @@ window.__mizanLoadFilesIntoWs = async (files) => {
       updatedAt: Date.now(),
       tb: res.tb,
       benchmarks: null,
+      budgetTargets: budget ? budget.budgetTargets : null,
+      budgetSource: budget ? budget.budgetSource : null,
     });
     saved++;
   }
@@ -598,7 +801,8 @@ window.__mizanLoadFilesIntoWs = async (files) => {
     }
 
     if (slot) slot.innerHTML = '';
-    hydrateReportIntoState(newest.tb, newest.fileName, false, false);
+    hydrateReportIntoState(newest.tb, newest.fileName, false, false,
+      { budgetTargets: newest.budgetTargets || null, budgetSource: newest.budgetSource || null });
   } else if (failed === 0 && slot) {
     // All files were duplicates of already-saved periods.
     slot.innerHTML = `<div class="reading-note">${escHtml(lang === 'ar'
@@ -614,8 +818,8 @@ window.__mizanLoadSampleIntoWs = async () => {
   state.period = '';
   state.savedComparison = null;
   try {
-    const { tb, fileName } = await loadSampleFile();
-    onParsed(tb, fileName);
+    const { tb, fileName, workbook } = await loadSampleFile();
+    onParsed(tb, fileName, workbook);
   } catch (err) {
     console.error(err);
   }
@@ -747,7 +951,7 @@ function homeHandlers() {
       renderHomeStatus('reading');
       readTrialBalanceFile(
         file,
-        (tb, fileName) => onParsed(tb, fileName),
+        (tb, fileName, workbook) => onParsed(tb, fileName, workbook),
         err => {
           renderHomeStatus('error', err.msgAr, err.msgEn);
         }
@@ -766,7 +970,7 @@ function homeHandlers() {
         const file = list[done++];
         readTrialBalanceFile(
           file,
-          (tb, fileName) => { onParsed(tb, fileName); next(); },
+          (tb, fileName, workbook) => { onParsed(tb, fileName, workbook); next(); },
           err => { lastErr = err; next(); }
         );
       };
@@ -777,8 +981,8 @@ function homeHandlers() {
     onSample: async () => {
       renderHomeStatus('reading');
       try {
-        const { tb, fileName } = await loadSampleFile();
-        onParsed(tb, fileName);
+        const { tb, fileName, workbook } = await loadSampleFile();
+        onParsed(tb, fileName, workbook);
       } catch (err) {
         if (err && err.msgAr) renderHomeStatus('error', err.msgAr, err.msgEn);
         else renderHomeStatus('error', t('errors.read_fail'), t('errors.read_fail'));
@@ -787,8 +991,8 @@ function homeHandlers() {
     onStress: async () => {
       renderHomeStatus('reading');
       try {
-        const { tb, fileName } = await loadStressFile();
-        onParsed(tb, fileName);
+        const { tb, fileName, workbook } = await loadStressFile();
+        onParsed(tb, fileName, workbook);
       } catch (err) {
         if (err && err.msgAr) renderHomeStatus('error', err.msgAr, err.msgEn);
         else renderHomeStatus('error', t('errors.read_fail'), t('errors.read_fail'));
@@ -797,11 +1001,15 @@ function homeHandlers() {
   };
 }
 
-function hydrateReportIntoState(tb, fileName, shouldPersist, isMergedComparison = false) {
+function hydrateReportIntoState(tb, fileName, shouldPersist, isMergedComparison = false, budget = null) {
   document.getElementById('btn-download').hidden = false;
   if (!isMergedComparison) {
     state.rawCurrentTb = tb;
   }
+  // Budget targets: explicitly passed in (fresh detection, a stored report
+  // snapshot, or manual entry) — otherwise none. Never invented here.
+  state.budgetTargets = (budget && budget.budgetTargets) || null;
+  state.budgetSource = (budget && budget.budgetTargets) ? (budget.budgetSource || null) : null;
   const fp = fingerprintTB(tb);
   if (state.lastFingerprint && state.lastTB !== tb) {
     const d = diffTBs(state.lastTB, tb);
@@ -832,10 +1040,11 @@ function hydrateReportIntoState(tb, fileName, shouldPersist, isMergedComparison 
   renderCurrentView();
 }
 
-function onParsed(tb, fileName) {
+function onParsed(tb, fileName, workbook) {
   state.comparisonMode = false;
   state.prevTB = null;
-  hydrateReportIntoState(tb, fileName, true, false);
+  const budget = workbook ? detectBudgetFromWorkbook(workbook, tb) : null;
+  hydrateReportIntoState(tb, fileName, true, false, budget);
 }
 
 function resetToHome() {
@@ -857,6 +1066,8 @@ function resetToHome() {
   state.substmt = 'position';
   state.fileName = '';
   state.period = '';
+  state.budgetTargets = null;
+  state.budgetSource = null;
   state.activeWorkspaceId = null;
   state.activeWorkspace = null;
   state.activeReportId = null;

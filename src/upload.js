@@ -2,7 +2,8 @@
 // Implements prd.md > Upload & Reading; same pipeline for sample and upload.
 
 // Reads an .xlsx File object, parses, and hands the TB to onParsed.
-// onParsed(tb, fileName) / onError(err with msgAr + msgEn).
+// onParsed(tb, fileName, workbook) / onError(err with msgAr + msgEn).
+// The workbook is passed through so app.js can run budget auto-detection.
 function readTrialBalanceFile(file, onParsed, onError) {
   if (!/\.xlsx$/i.test(file.name)) {
     onError({ msgAr: t('errors.read_fail'), msgEn: t('errors.read_fail') });
@@ -14,7 +15,7 @@ function readTrialBalanceFile(file, onParsed, onError) {
     try {
       const wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
       const tb = parseTrialBalance(wb.Sheets[wb.SheetNames[0]]);
-      onParsed(tb, file.name);
+      onParsed(tb, file.name, wb);
     } catch (err) {
       onError(err && err.msgAr ? err : { msgAr: t('errors.read_fail'), msgEn: t('errors.read_fail') });
     }
@@ -29,7 +30,7 @@ async function loadSampleFile() {
   if (!res.ok) throw new Error('sample file missing');
   const buf = await res.arrayBuffer();
   const wb = XLSX.read(new Uint8Array(buf), { type: 'array' });
-  return { tb: parseTrialBalance(wb.Sheets[wb.SheetNames[0]]), fileName: 'ميزان-نموذجي-DEMO.xlsx' };
+  return { tb: parseTrialBalance(wb.Sheets[wb.SheetNames[0]]), fileName: 'ميزان-نموذجي-DEMO.xlsx', workbook: wb };
 }
 
 // Stress-test demo: deliberate edge cases (unbalanced, overdraft, zero CL,
@@ -39,7 +40,7 @@ async function loadStressFile() {
   if (!res.ok) throw new Error('stress file missing');
   const buf = await res.arrayBuffer();
   const wb = XLSX.read(new Uint8Array(buf), { type: 'array' });
-  return { tb: parseTrialBalance(wb.Sheets[wb.SheetNames[0]]), fileName: 'ميزان-اختبار-الحدود-STRESS.xlsx' };
+  return { tb: parseTrialBalance(wb.Sheets[wb.SheetNames[0]]), fileName: 'ميزان-اختبار-الحدود-STRESS.xlsx', workbook: wb };
 }
 
 // Optional in-session comparison (round 8): user supplies a previous trial

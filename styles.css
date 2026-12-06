@@ -614,6 +614,28 @@ body.is-dashboard .topbar { position: fixed; width: 1px; height: 1px; overflow: 
 .stmt-table tr.check-ok td { color: var(--green); font-weight: 500; }
 .stmt-table tr.check-fail td { color: var(--red); font-weight: 700; background: var(--red-bg); }
 
+/* ---- Budget vs. Actual (الموازنة التقديرية) — source badge, empty state, entry form ---- */
+.budget-source-badge { display: inline-flex; align-items: center; gap: 8px; border-radius: 999px; padding: 5px 14px; font-size: 0.78rem; font-weight: 600; }
+.budget-source-badge.excel { background: #e8eefb; color: var(--cobalt); border: 1px solid #c3d0f0; }
+.budget-source-badge.manual { background: #fdeee8; color: var(--terra); border: 1px solid #f3cdbf; }
+.budget-source-badge svg { width: 14px; height: 14px; }
+.budget-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.budget-compare-card { overflow-x: auto; }
+.budget-compare-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 14px; flex-wrap: wrap; }
+.budget-form-title { font-size: 1rem; font-weight: 700; color: var(--obsidian); }
+.budget-target-cell { color: var(--cobalt); font-weight: 600; }
+.budget-status-badge.na { background: var(--surface-recessed); color: var(--muted); }
+.budget-status-badge.na::before { opacity: 0.4; }
+.budget-empty-card { background: var(--surface-recessed); border: 1.5px dashed var(--line-strong); border-radius: 20px; padding: 56px 28px; text-align: center; margin: 24px 0; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.budget-empty-icon { color: var(--muted); opacity: 0.75; }
+.budget-empty-icon svg { width: 44px; height: 44px; }
+.budget-empty-card h3 { margin: 0; font-size: 1.1rem; font-weight: 700; color: var(--obsidian); }
+.budget-empty-card .muted-note { max-width: 520px; margin: 0 auto; line-height: 1.7; }
+.budget-entry-card { overflow-x: auto; }
+.budget-target-input { width: 130px; border: 1px solid var(--line-strong); border-radius: 8px; padding: 6px 10px; font-family: var(--font-mono); direction: ltr; text-align: end; background: var(--surface-recessed); color: var(--obsidian); }
+.budget-target-input:focus { outline: 2px solid var(--cobalt); outline-offset: -1px; background: var(--surface); border-color: var(--cobalt); }
+.budget-table td:has(.budget-target-input) { direction: ltr; text-align: end; }
+
 @media print {
   body::after, .dash-sidebar, .dash-topbar, .dash-action-pills, .tabbar, .audit-drawer { display: none !important; }
   body { background: #fff; font-size: 12px; }
